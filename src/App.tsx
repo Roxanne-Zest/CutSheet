@@ -1,53 +1,34 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { JournalApp } from "./JournalApp";
 import { ReferenceCardPanel } from "./components/ReferenceCardPanel";
 import { SheetSizerPanel } from "./components/SheetSizerPanel";
 import { CutPathPanel } from "./components/CutPathPanel";
+import { Tour } from "./components/Tour";
+import { MODES, isMode, modeInfo } from "./lib/modes";
+import type { AppMode } from "./lib/modes";
+import { hasSeenTour, markTourSeen } from "./lib/tour";
 
 /**
- * Three tools, one promise: what you specify in millimetres is what comes out
+ * Four tools, one promise: what you specify in millimetres is what comes out
  * of the printer in millimetres.
  *
- * Journal does it for photos you laid out yourself. Sheet sizer does it for
- * artwork somebody else made. The reference card is how you find out whether
- * your printer is playing along at all — which is why it comes first in the
- * list even though it is the smallest of the three.
+ * Journal does it for photos you laid out yourself, the sheet sizer for
+ * artwork somebody else made, the cut path for a plotter. The reference card
+ * is how you find out whether your printer is playing along at all — which is
+ * why it comes first in the list even though it is the smallest of the four,
+ * and why the guided tour starts there rather than wherever you landed.
+ *
+ * The list itself lives in `lib/modes.ts`, so the tour walks the same four.
  */
 
-export type AppMode = "card" | "sizer" | "cutpath" | "journal";
-
-const MODES: Array<{ id: AppMode; label: string; tagline: string }> = [
-  {
-    id: "card",
-    label: "Reference card",
-    tagline: "Print one page of known sizes and find out if your printer scales.",
-  },
-  {
-    id: "sizer",
-    label: "Sheet sizer",
-    tagline: "Measure one sticker, print the whole sheet at the right physical size.",
-  },
-  {
-    id: "cutpath",
-    label: "Cut path",
-    tagline:
-      "Throw away a sticker's painted-on border and build a real vector cut path.",
-  },
-  {
-    id: "journal",
-    label: "Journal",
-    tagline: "Pick a template, drop photos in, print at 100%, guillotine, journal.",
-  },
-];
+export type { AppMode };
 
 const STORAGE_KEY = "cutsheet.mode";
 
 const initialMode = (): AppMode => {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved === "card" || saved === "sizer" || saved === "cutpath" || saved === "journal") {
-      return saved;
-    }
+    if (isMode(saved)) return saved;
   } catch {
     // Private browsing. The default is fine.
   }
@@ -56,6 +37,35 @@ const initialMode = (): AppMode => {
 
 export default function App() {
   const [mode, setMode] = useState<AppMode>(initialMode);
+  /**
+   * The tour opens by itself the first time and never again — it is an offer,
+   * not a gate. After that the Tour button is the only way back in.
+   */
+  const [touring, setTouring] = useState(false);
+  /**
+   * The tool to hand back when the tour ends. The tour switches tools as it
+   * goes and would otherwise abandon you on the last one it visited, which for
+   * somebody halfway through a journal is a tour that moved their work.
+   */
+  const returnTo = useRef<AppMode | null>(null);
+
+  const startTour = () => {
+    returnTo.current = mode;
+    setTouring(true);
+  };
+
+  const endTour = () => {
+    setTouring(false);
+    if (returnTo.current) setMode(returnTo.current);
+    returnTo.current = null;
+  };
+
+  useEffect(() => {
+    if (hasSeenTour()) return;
+    markTourSeen();
+    returnTo.current = initialMode();
+    setTouring(true);
+  }, []);
 
   useEffect(() => {
     try {
@@ -65,15 +75,15 @@ export default function App() {
     }
   }, [mode]);
 
-  const current = MODES.find((m) => m.id === mode) ?? MODES[MODES.length - 1];
+  const current = modeInfo(mode);
 
   return (
     <div className="app">
       <header className="topbar">
-        <h1>
+        <h1 data-tour="title">
           Cut<span>Sheet</span>
         </h1>
-        <nav className="seg modes">
+        <nav className="seg modes" data-tour="modes">
           {MODES.map((m) => (
             <button
               key={m.id}
@@ -88,6 +98,14 @@ export default function App() {
         </nav>
         <span className="tagline">{current.tagline}</span>
         <span className="spacer" />
+        <button
+          className="ghost tour-open"
+          data-tour="replay"
+          onClick={startTour}
+          title="Walk through the four tools, in the order that keeps the millimetres honest"
+        >
+          Tour
+        </button>
       </header>
 
       <div className={`app-body ${mode}`}>
@@ -96,6 +114,10 @@ export default function App() {
         {mode === "sizer" && <SheetSizerPanel />}
         {mode === "cutpath" && <CutPathPanel />}
       </div>
+
+      {touring && (
+        <Tour mode={mode} onGoToMode={setMode} onClose={endTour} />
+      )}
     </div>
   );
 }

@@ -551,3 +551,124 @@ input[type="color"] {
   border: 1px solid var(--line);
   border-radius: 6px;
 }
+
+/* ---- guided tour -------------------------------------------------------- */
+
+.topbar .tour-open { flex: 0 0 auto; }
+
+.tour {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+}
+
+/*
+ * The dimming is one element: a transparent box sitting over the control, with
+ * a shadow big enough to cover any screen spreading out from it. Four divs
+ * round a hole is the other way to do this and it seams at the corners.
+ */
+.tour-veil {
+  position: fixed;
+  border-radius: 8px;
+  box-shadow: 0 0 0 9999px rgba(10, 11, 14, 0.66);
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+  transition: left 140ms ease, top 140ms ease, width 140ms ease, height 140ms ease;
+  pointer-events: none;
+}
+
+/* No anchor on the page: dim the lot rather than ring something arbitrary. */
+.tour-veil.whole {
+  inset: 0;
+  border-radius: 0;
+  box-shadow: none;
+  outline: none;
+  background: rgba(10, 11, 14, 0.66);
+}
+
+.tour-card {
+  position: fixed;
+  width: min(380px, calc(100vw - 24px));
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px 16px 12px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5);
+}
+
+/*
+ * The card's box must not change size with the side it lands on: its position
+ * is worked out from a measurement of it, so a card that reflows wider after
+ * being placed is a card placed by arithmetic about a different card — which
+ * is how the journal step came to hang off the bottom of the window. The wide
+ * sheet layout therefore only applies at the widths where `placeCard` always
+ * returns "sheet", so the class and the geometry agree by construction.
+ */
+@media (max-width: 759px) {
+  .tour-card.sheet {
+    width: calc(100vw - 24px);
+    max-width: 560px;
+  }
+}
+
+.tour-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.tour-count {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tour-skip {
+  background: none;
+  border: none;
+  color: var(--muted);
+  padding: 2px 0;
+  font-size: 11.5px;
+  text-decoration: underline;
+}
+.tour-skip:hover { color: var(--ink); }
+
+.tour-card h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+  color: var(--accent);
+}
+
+.tour-card p {
+  margin: 0 0 12px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.tour-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tour-foot .row { gap: 6px; }
+
+.tour-dots { display: flex; gap: 4px; }
+.tour-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--line);
+}
+.tour-dots i.done { background: var(--muted); }
+.tour-dots i.on { background: var(--accent); width: 14px; border-radius: 3px; }
+
+@media (max-width: 760px) {
+  .tour-veil { box-shadow: 0 0 0 9999px rgba(10, 11, 14, 0.5); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tour-veil { transition: none; }
+}

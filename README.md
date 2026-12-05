@@ -62,6 +62,20 @@ required DPI are all values the app set. Every sheet it produces carries the
 same 100 mm calibration rule, drawn by one function — measure it before you
 trust anything else on the page.
 
+## The guided tour
+
+A first visit opens a ten-step walk through the four tools; the **Tour** button
+in the top bar replays it. It drives the tool switcher itself, so each step
+points at a control that is actually there, and it hands your tool back when it
+closes.
+
+The order is the advice. It starts on the reference card whichever tool you
+opened it from, because every millimetre the other three promise is measured
+against a page you have not checked yet. After that it is one step per thing
+that actually goes wrong: printing at anything but 100%, Width meaning the
+whole image rather than one sticker, and the 100 mm rule on every sheet being
+the last chance to catch a printer that scaled the page.
+
 ## Running it
 
 ```bash
@@ -128,6 +142,7 @@ npm run e2e              # journal: drives the UI, generates a PDF, measures it
 npm run e2e:scale        # reference card + sheet sizer, same treatment
 npm run e2e:cutpath      # cut path builder, against a wobbly-bordered sticker
 npm run e2e:trip         # arranging a trip: real JPEGs with real EXIF, in the wrong order
+npm run e2e:tour         # the guided tour: every step spotlights a control that exists
 npm run e2e:render       # renders the PDF pages to e2e-out/*.png to look at
 ```
 

@@ -71,7 +71,7 @@ export function ReferenceCardPanel() {
   return (
     <>
       <main className="stage">
-        <div className="card-preview" style={{ width: 210 * PREVIEW_PX_PER_MM, height: 297 * PREVIEW_PX_PER_MM }}>
+        <div className="card-preview" data-tour="card-preview" style={{ width: 210 * PREVIEW_PX_PER_MM, height: 297 * PREVIEW_PX_PER_MM }}>
           {plan.sections.map((s) => (
             <span
               key={s.title}
@@ -185,7 +185,7 @@ export function ReferenceCardPanel() {
           )}
         </section>
 
-        <section>
+        <section data-tour="card-print">
           <h2>Print it</h2>
           {plan.warnings.map((w) => (
             <p key={w} className="hint warn">
