@@ -8,7 +8,7 @@
  *
  * Run with a server up:  node e2e/scale.mjs [url]
  */
-import { chromium } from "playwright";
+import { dismissTour, launch } from "./browser.mjs";
 import { PDFDocument } from "pdf-lib";
 import { inflateSync } from "node:zlib";
 import { mkdirSync } from "node:fs";
@@ -132,10 +132,7 @@ const readPdf = async (path) => {
 
 const run = async () => {
   mkdirSync(OUT, { recursive: true });
-  const browser = await chromium.launch({
-    executablePath:
-      process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium-1194/chrome-linux/chrome",
-  });
+  const browser = await launch();
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
 
   const errors = [];
@@ -145,6 +142,10 @@ const run = async () => {
   });
 
   await page.goto(URL_, { waitUntil: "networkidle" });
+  // A first visit opens the guided tour over the app, and its backdrop takes
+  // the clicks. Say it is not a first visit, then reload into the app proper.
+  await dismissTour(page);
+  await page.reload({ waitUntil: "networkidle" });
   await page.waitForSelector(".seg.modes button");
 
   // ================= Feature A — reference card =================

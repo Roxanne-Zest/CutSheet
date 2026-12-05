@@ -620,7 +620,7 @@ export function CutPathPanel() {
       </main>
 
       <aside className="rail right">
-        <section>
+        <section data-tour="cutpath-artwork">
           <h2>Artwork</h2>
           {loaded ? (
             <>
@@ -648,7 +648,7 @@ export function CutPathPanel() {
 
         {loaded && (
           <>
-            <section>
+            <section data-tour="cutpath-width">
               <h2>Finished size</h2>
               <div className="field">
                 <span>
@@ -915,7 +915,7 @@ export function CutPathPanel() {
               </div>
             </section>
 
-            <section>
+            <section data-tour="cutpath-export">
               <h2>Export</h2>
               <button className="primary" style={{ width: "100%" }} onClick={() => void exportPng()}>
                 PNG for Cricut Print Then Cut

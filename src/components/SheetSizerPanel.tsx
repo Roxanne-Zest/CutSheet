@@ -177,7 +177,7 @@ export function SheetSizerPanel() {
       </main>
 
       <aside className="rail right">
-        <section>
+        <section data-tour="sizer-sheet">
           <h2>Sheet</h2>
           {sheet ? (
             <>
@@ -209,7 +209,7 @@ export function SheetSizerPanel() {
 
         {sheet && (
           <>
-            <section>
+            <section data-tour="sizer-measure">
               <h2>Measure</h2>
 
               {sheet.declared && (

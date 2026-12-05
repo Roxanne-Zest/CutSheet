@@ -721,7 +721,7 @@ export function JournalApp() {
           />
         </section>
 
-        <section>
+        <section data-tour="trip">
           <h2>Arrange a trip</h2>
           <TripArranger
             assets={assets}
@@ -938,7 +938,7 @@ export function JournalApp() {
           )}
         </section>
 
-        <section>
+        <section data-tour="journal-output">
           <h2>Output</h2>
           <div className="report">
             <div>

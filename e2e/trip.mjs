@@ -9,7 +9,7 @@
  *
  * Run with a server up:  node e2e/trip.mjs [url]
  */
-import { chromium } from "playwright";
+import { dismissTour, launch } from "./browser.mjs";
 
 const URL_ = process.argv[2] ?? "http://localhost:5177/";
 
@@ -158,10 +158,7 @@ const nameOf = (rgb, palette) => {
 };
 
 const run = async () => {
-  const browser = await chromium.launch({
-    executablePath:
-      process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium-1194/chrome-linux/chrome",
-  });
+  const browser = await launch();
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
 
   const errors = [];
@@ -172,7 +169,15 @@ const run = async () => {
 
   await page.goto(URL_, { waitUntil: "networkidle" });
   await page.evaluate(() => indexedDB.deleteDatabase("cutsheet"));
+  // A first visit opens the guided tour over the app, and its backdrop takes
+  // the clicks. This is not a first visit.
+  await dismissTour(page);
   await page.reload({ waitUntil: "networkidle" });
+  // Choose the tool rather than trusting the default: the app remembers the
+  // last one used, and other suites — the tour's especially — leave it on
+  // something else.
+  await page.waitForSelector(".seg.modes button");
+  await page.click('.seg.modes button:has-text("Journal")');
   await page.waitForSelector(".layouts button");
 
   /**

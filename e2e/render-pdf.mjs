@@ -4,7 +4,7 @@
  *
  *   node e2e/render-pdf.mjs e2e-out/cutsheet.pdf
  */
-import { chromium } from "playwright";
+import { launch } from "./browser.mjs";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join, basename } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,10 +14,7 @@ const pdfPath = process.argv[2] ?? join(root, "e2e-out", "cutsheet.pdf");
 const outDir = join(root, "e2e-out");
 const dpi = Number(process.env.RENDER_DPI ?? 96);
 
-const browser = await chromium.launch({
-  executablePath:
-    process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium-1194/chrome-linux/chrome",
-});
+const browser = await launch();
 const page = await browser.newPage();
 
 await page.goto("about:blank");
