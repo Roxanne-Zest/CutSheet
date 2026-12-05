@@ -5,8 +5,8 @@ import { cleanMask, dropPaleDebris } from "./clean";
 import { boundsOf, ringArea, scalePolys, traceSmooth } from "./trace";
 import { simplifyPolys } from "./simplify";
 import { fitPolys, flattenPolys } from "./curves";
-import { KERF_MM, buildSheetBorder, groupPieces, measureBorderPx } from "./sheet";
-import { classifyLoss, minGap } from "./gaps";
+import { KERF_MM, buildSheetBorder, groupPieces, measurePaintedBorder } from "./sheet";
+import { minGap } from "./gaps";
 
 /**
  * The seven stages, in order, with nothing between them but data.
@@ -65,65 +65,29 @@ export const widthWarnings = (polys: Poly[], width_mm: number, gap_mm: number): 
 };
 
 /**
- * What the border did to the sticker count, and why.
- *
- * The border grows every shape and the blade radius closes around it, so two
- * shapes closer than twice their combined reach stop being two shapes. That is
- * a merge, not a disappearance, and the fixes are opposite: a merge wants a
- * smaller border or a truer width, a disappearance wants bigger artwork.
+ * There was a `crowdingWarnings` here, explaining which stickers the border had
+ * welded into one path and what to do about it. It is gone because the thing it
+ * explained cannot happen any more: `buildSheetBorder` gives every sticker its
+ * own territory and narrows its border where a neighbour is close, so a crowded
+ * sheet now comes back as a crowded sheet rather than as one blob. What used to
+ * need an explanation is now a `narrowed` count, reported below.
  */
-export const crowdingWarnings = (
-  before: Poly[],
-  after: Poly[],
-  gap_mm: number,
-  clearance_mm: number,
-  s: CutPathSettings,
-): string[] => {
-  if (before.length === 0 || after.length === 0) return [];
-
-  const out: string[] = [];
-  const loss = classifyLoss(before, after);
-  const reach = `a ${s.border_mm} mm border needs ${clearance_mm.toFixed(1)} mm between shapes`;
-
-  if (loss.merged > 1) {
-    // The largest border that still clears the measured gap, rounded down so
-    // the number offered actually works rather than landing on the boundary.
-    const safeBorder = Math.floor((gap_mm / 2) * 10) / 10;
-    const fix =
-      safeBorder > 0
-        ? `Drop the border to ${safeBorder.toFixed(1)} mm.`
-        : `They are already touching in the artwork — check Width is the width of the whole sheet.`;
-    out.push(
-      `${loss.merged} shapes merged into ${loss.mergedInto}: ${reach}, and the closest two on this sheet are ${gap_mm.toFixed(1)} mm apart. ${fix}`,
-    );
-  }
-
-  if (loss.vanished > 0) {
-    out.push(
-      `${loss.vanished} shape${loss.vanished === 1 ? "" : "s"} disappeared: too small to survive a ${s.border_mm} mm border and a ${s.bladeRadius_mm} mm blade radius.`,
-    );
-  }
-
-  // Nothing merged, but only just. Worth saying, because the next nudge of the
-  // border slider is the one that welds the sheet.
-  if (loss.merged === 0 && Number.isFinite(gap_mm) && gap_mm < clearance_mm * 1.25) {
-    out.push(
-      `Close: ${reach}, and the closest two are ${gap_mm.toFixed(1)} mm apart. A little more border and they will merge into one path.`,
-    );
-  }
-
-  return out;
-};
 
 /** Pieces this fraction of the painted border apart are one sticker. */
 const GROUP_REACH = 0.92;
 
 const stageCache = new Map<
   string,
-  { mask: Mask; px: Poly[]; source: "alpha" | "background" | "ink"; warnings: string[] }
+  { mask: Mask; px: Poly[]; source: "alpha" | "background" | "ink"; lost?: number; warnings: string[] }
 >();
 
-type Stage = { mask: Mask; pieces: Poly[]; source: "alpha" | "background" | "ink"; warnings: string[] };
+type Stage = {
+  mask: Mask;
+  pieces: Poly[];
+  source: "alpha" | "background" | "ink";
+  lost?: number;
+  warnings: string[];
+};
 
 const empty = (
   mask: Mask,
@@ -174,6 +138,37 @@ export const outlineIsSound = (outlines: Poly[], stickers: number): boolean => {
   return true;
 };
 
+/**
+ * How uneven a painted border may be and still be worth cutting along.
+ *
+ * Keeping the border a sticker already has is only a good idea when that
+ * border has a width somebody chose. A wobbly one is the case this whole tool
+ * exists for: there is no geometry behind it, so following it hands the wobble
+ * to the blade.
+ *
+ * `measurePaintedBorder` reports how much the painted border's width varies the whole
+ * way round, as a fraction of itself. Measured on constructed stickers —
+ * the border is a dilation of the artwork, so "even" means even for any shape:
+ *
+ *     an even border, disc                                    0.028
+ *     an even border, five-pointed star                       0.030
+ *     an even border, star, thinner                           0.049
+ *     a border wobbling by ±0.5% of the image                 0.104
+ *     ±1.0%                                                   0.207
+ *     ±2.0%                                                   0.412
+ *     ±3.5% — the wobble the Cut path tool was written for     0.715
+ *
+ * Shape does not move it and the number of lobes does not either (3, 7 and 14
+ * all land at 0.71 for the same amplitude): it measures how much the width
+ * varies, which is the thing that matters. Even borders sit at or below 0.05
+ * whatever their shape, and wobble climbs steadily from 0.10.
+ *
+ * 0.25 sits in the gap, nearer the evidence than either edge. It corresponds
+ * to a border whose width varies by about ±15% of itself — uneven, but not so
+ * uneven that the blade following it would bother you.
+ */
+export const MAX_BORDER_VARIATION = 0.25;
+
 export const runCutPath = (img: Rgba, s: CutPathSettings): CutPathResult => {
   const warnings: string[] = [];
   const mmPerPx = s.width_mm / img.w;
@@ -201,6 +196,7 @@ export const runCutPath = (img: Rgba, s: CutPathSettings): CutPathResult => {
       });
       if (sheetArt) cleaned.mask = dropPaleDebris(cleaned.mask, opaque);
       hit = {
+        lost: masked.lost,
         mask: cleaned.mask,
         px: traceSmooth(cleaned.mask, Math.max(1, Math.round(s.smoothing))),
         source: masked.source,
@@ -213,6 +209,7 @@ export const runCutPath = (img: Rgba, s: CutPathSettings): CutPathResult => {
       mask: hit.mask,
       pieces: simplifyPolys(scalePolys(hit.px, mmPerPx), TRACE_TOLERANCE_MM, 0),
       source: hit.source,
+      lost: hit.lost,
       warnings: hit.warnings,
     };
   };
@@ -242,15 +239,28 @@ export const runCutPath = (img: Rgba, s: CutPathSettings): CutPathResult => {
   } else {
     const art = stage("artwork", artworkTolerance);
     const outline = cleanAlpha ? art : stage("sticker", outlineTolerance);
-    // The painted border's own width, read off the image.
-    const painted_mm = cleanAlpha ? 0 : measureBorderPx(outline.mask, art.mask, opaque) * mmPerPx;
+    // The painted border's own width, and how evenly it was painted.
+    const painted = cleanAlpha
+      ? { width_px: 0, variation: 0 }
+      : measurePaintedBorder(outline.mask, art.mask, opaque);
+    const painted_mm = painted.width_px * mmPerPx;
     const reach = painted_mm > 0 ? painted_mm * GROUP_REACH : Math.max(0, s.border_mm);
 
-    if (s.target === "auto" && outlineIsSound(outline.pieces, groupPieces(art.pieces, reach).length)) {
+    // Two separate questions, and auto needs yes to both: did the flood keep
+    // the stickers apart, and is the edge it found worth following?
+    const evenEnough = painted.variation <= MAX_BORDER_VARIATION;
+    const sound = outlineIsSound(outline.pieces, groupPieces(art.pieces, reach).length);
+
+    if (s.target === "auto" && evenEnough && sound) {
       target = "sticker";
       used = outline;
       border_mm = 0;
     } else {
+      if (s.target === "auto" && sound && !evenEnough) {
+        warnings.push(
+          `The border painted round this artwork varies in width by about ${Math.round(painted.variation * 100)}%, so it has been rebuilt rather than followed — cutting along a wobbly edge gives you the wobble. Choose "Keep its border" to follow it anyway.`,
+        );
+      }
       target = "artwork";
       used = art;
       groupReach_mm = reach;
@@ -259,13 +269,29 @@ export const runCutPath = (img: Rgba, s: CutPathSettings): CutPathResult => {
       }
     }
   }
-  // Warnings about the mask only make sense for a tolerance somebody chose.
-  if (s.target !== "auto") warnings.push(...used.warnings);
+  // Advice about a tolerance only makes sense for a tolerance somebody chose,
+  // so in Auto the mask's warnings are its own business — with one exception.
+  // Artwork eaten by the flood fill is the failure with no other symptom: the
+  // sticker count does not move, the preview looks plausible, and the cut path
+  // is the wrong shape. That one is always worth saying, worded for the mode.
+  if (s.target !== "auto") {
+    warnings.push(...used.warnings);
+  } else if (used.lost !== undefined) {
+    warnings.push(
+      `About ${Math.round(used.lost * 100)}% of the artwork is the same tone as the paper and is being lost, so the cut path is cutting round less than you can see. The sticker count will not show this. Try the Ink route, or "Rebuild the border" and a lower Background tolerance.`,
+    );
+  }
 
   const backgroundTolerance = target === "sticker" ? outlineTolerance : artworkTolerance;
   if (used.pieces.length === 0) {
     return empty(used.mask, used.source, target, { ...s, border_mm, backgroundTolerance }, warnings);
   }
+
+  // Width is set and never inferred, which makes it the one number nothing else
+  // can check. A sheet declared one sticker wide no longer welds into a blob —
+  // the border narrows instead — so the symptom is quieter than it was and the
+  // warning matters more: every finished size is wrong by the same factor.
+  warnings.push(...widthWarnings(used.pieces, s.width_mm, minGap(used.pieces).min_mm));
 
   // 5 and 6 — gather the pieces into stickers, give each its border inside its
   // own territory, and make it cuttable. Nothing here can weld two stickers.

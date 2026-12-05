@@ -29,12 +29,30 @@ export const KERF_MM = 0.6;
  * only bounds the search.
  *
  * With no rim to find, the outline's own edge is the next best answer.
+ *
+ * The walk also answers a second question for free. Every edge pixel of the
+ * outline gives its own distance to the artwork, so the spread of those
+ * distances is how much the painted border's width varies the whole way round
+ * — which is the difference between a border somebody drew at an even width
+ * and one that wobbles. Cutting along the first gives a true sticker; cutting
+ * along the second gives you the wobble.
  */
-export const measureBorderPx = (
+export type PaintedBorder = {
+  /** Median width of the painted border, in pixels. 0 when there is none. */
+  width_px: number;
+  /**
+   * How much that width varies round the sticker, as a fraction of itself.
+   * 0 is a perfectly even border. Shape-independent: an even border round a
+   * star is still an even border, because it is measured from the artwork.
+   */
+  variation: number;
+};
+
+export const measurePaintedBorder = (
   outline: Mask,
   artwork: Mask,
   img: { data: Uint8ClampedArray; w: number; h: number },
-): number => {
+): PaintedBorder => {
   const { w, h } = outline;
   const d = distanceToSet(artwork);
   const BINS = 80;
@@ -56,9 +74,15 @@ export const measureBorderPx = (
       }
     }
   }
-  if (edge.length < 20) return 0;
+  if (edge.length < 20) return { width_px: 0, variation: 0 };
   edge.sort((p, q) => p - q);
   const outer = edge[edge.length >> 1];
+
+  // The 10th to 90th percentile rather than the full range: one stray pixel of
+  // shadow should not make an even border look ragged.
+  const lo = edge[Math.floor(edge.length * 0.1)];
+  const hi = edge[Math.floor(edge.length * 0.9)];
+  const variation = outer > 0 ? (hi - lo) / outer : 0;
 
   // Skip the first few pixels: that is the artwork's own soft edge, not a rim.
   let best = -1;
@@ -73,10 +97,17 @@ export const measureBorderPx = (
       best = b;
     }
   }
-  if (best < 0) return outer;
+  if (best < 0) return { width_px: outer, variation };
   const floor = [...profile].sort((p, q) => p - q)[profile.length >> 1];
-  return bestDark - floor >= 4 ? best : outer;
+  return { width_px: bestDark - floor >= 4 ? best : outer, variation };
 };
+
+/** Just the width, for callers that do not care how even it is. */
+export const measureBorderPx = (
+  outline: Mask,
+  artwork: Mask,
+  img: { data: Uint8ClampedArray; w: number; h: number },
+): number => measurePaintedBorder(outline, artwork, img).width_px;
 
 /**
  * Gather pieces of artwork into stickers.

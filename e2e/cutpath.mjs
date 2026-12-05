@@ -77,23 +77,56 @@ const readout = async (page) => {
   };
 };
 
-/** Wait for the readout to settle after a control change. */
-const settled = async (page, previous) => {
+/**
+ * Wait for the readout to settle after a control change.
+ *
+ * It used to wait for the text to *change*, which hangs for ever whenever a
+ * control is moved to a value that produces the same path — moving the border
+ * to 0 when it already is 0, say. Waiting for it to stop working and then hold
+ * still is the same guarantee without that trap.
+ */
+const settled = async (page, { grace = 300 } = {}) => {
+  // The panel debounces for 120 ms before it even asks the worker, so a check
+  // that runs straight after a control moves can find the *previous* path
+  // sitting there, perfectly still, and call it settled. Wait out the debounce
+  // first; then for the work to finish; then for the answer to hold still.
+  await page.waitForTimeout(grace);
   await page.waitForFunction(
-    (prev) => {
+    () => {
       const el = document.querySelector(".readout");
-      return el && !/working|Tracing/.test(el.textContent) && el.textContent !== prev;
+      return el && !/working|Tracing/.test(el.textContent);
     },
-    previous,
+    null,
     { timeout: 30000 },
+  );
+  await page.waitForFunction(
+    () => {
+      const el = document.querySelector(".readout");
+      if (!el || /working|Tracing/.test(el.textContent)) return false;
+      const now = el.textContent;
+      const held = window.__cutsheetSettle;
+      window.__cutsheetSettle = now;
+      return held === now;
+    },
+    null,
+    { timeout: 30000, polling: 150 },
   );
   return readout(page);
 };
 
+/** The warnings the panel is showing, as one string. */
+const warningsText = (page) =>
+  page.$$eval("section:has(h2) .hint.warn", (ps) => ps.map((p) => p.textContent).join(" "));
+
 const setSlider = async (page, label, value) => {
-  const before = await page.locator(".readout").innerText();
   await page.locator(`input[aria-label="${label}"]`).fill(String(value));
-  return settled(page, before);
+  return settled(page);
+};
+
+/** Click one of the three "What to cut round" buttons and wait for the path. */
+const chooseTarget = async (page, label) => {
+  await page.locator(`.rail.right .seg button:has-text("${label}")`).click();
+  return settled(page);
 };
 
 const run = async () => {
@@ -149,73 +182,90 @@ const run = async () => {
     fail(`${first.nodes} nodes, expected 1..400`);
   }
 
-  // ---- The whole premise: the fake border is discarded, not traced.
-  // Artwork is 0.56 of the image; the default 2 mm border adds 4 mm.
-  // At 48 mm wide that is 0.56*48 + 4 = 30.9 mm.
-  if (near(first.w_mm, 30.9, 1.2)) {
-    pass(`path is ${first.w_mm} mm — the artwork plus 2 mm, not the painted border`);
+  // ---- The whole premise: a wobbly painted border is rebuilt, not followed.
+  //
+  // Auto keeps a painted border when it is even and rebuilds it when it
+  // wobbles. This sticker's border wobbles by ±7% of its own radius, so
+  // following it would hand the wobble to the blade. Rebuilt, the sticker
+  // comes out the size it was painted — about 35.6 mm — with a true edge,
+  // rather than the 38 mm the wobble's high points reach.
+  const saidWobbly = await warningsText(page);
+  if (/varies in width/.test(saidWobbly)) {
+    pass("the wobbly painted border is rebuilt, and the panel says why");
   } else {
-    fail(`path is ${first.w_mm} mm; expected about 30.9 (the wobbly border is being traced)`);
+    fail(`expected a warning that the painted border wobbles, panel said: ${saidWobbly}`);
+  }
+  if (near(first.w_mm, 35.6, 1.2)) {
+    pass(`path is ${first.w_mm} mm — rebuilt to the painted size, not the wobble`);
+  } else {
+    fail(`path is ${first.w_mm} mm; expected about 35.6 (the wobbly edge is being followed)`);
   }
 
-  // ---- The same sticker with a clean border must give the same path.
+  // ---- The same sticker with a clean border: kept, not rebuilt.
   const clean = Buffer.from(await makeSticker(page, SIZE, false));
-  const beforeSwap = await page.locator(".readout").innerText();
   await page.setInputFiles('input[type="file"]', {
     name: "sticker-clean.png",
     mimeType: "image/png",
     buffer: clean,
   });
-  await page.waitForFunction(
-    (prev) => {
-      const el = document.querySelector(".readout");
-      return el && !/working|Tracing/.test(el.textContent) && el.textContent !== prev;
-    },
-    beforeSwap,
-    { timeout: 30000 },
-  );
-  const cleanRead = await readout(page);
-  if (near(cleanRead.w_mm, first.w_mm, 0.6)) {
-    pass(`a clean border gives the same path (${cleanRead.w_mm} vs ${first.w_mm} mm)`);
+  await page.waitForTimeout(400);
+  const cleanRead = await settled(page);
+  const saidClean = await warningsText(page);
+  if (!/varies in width/.test(saidClean)) {
+    pass("an even painted border is kept, with nothing to complain about");
   } else {
-    fail(`clean ${cleanRead.w_mm} mm vs wobbly ${first.w_mm} mm — the border is leaking in`);
+    fail(`an even border should be followed, panel said: ${saidClean}`);
   }
 
-  // ---- P5: the border control moves the path by exactly what it says
+  // The point of rebuilding: same finished sticker, honest edge.
+  if (near(cleanRead.w_mm, first.w_mm, 1.0)) {
+    pass(`rebuilt and kept come out the same size (${cleanRead.w_mm} vs ${first.w_mm} mm)`);
+  } else {
+    fail(`clean ${cleanRead.w_mm} mm vs rebuilt ${first.w_mm} mm — rebuilding changed the size`);
+  }
+
+  // ---- P5: with the border rebuilt, the control moves the path by what it says
+  await chooseTarget(page, "Rebuild the border");
+  const base0 = await setSlider(page, "Border", 0);
+  const at2 = await setSlider(page, "Border", 2);
   const at4 = await setSlider(page, "Border", 4);
-  if (near(at4.w_mm - cleanRead.w_mm, 4, 0.6)) {
-    pass(`raising the border 2 mm to 4 mm grew the path by ${(at4.w_mm - cleanRead.w_mm).toFixed(2)} mm`);
+  // A millimetre of border adds two to the width: one on each side.
+  if (near(at2.w_mm - base0.w_mm, 4, 0.6) && near(at4.w_mm - base0.w_mm, 8, 0.6)) {
+    pass(
+      `the border control is exact: 0 -> ${base0.w_mm}, 2 -> ${at2.w_mm}, 4 -> ${at4.w_mm} mm`,
+    );
   } else {
-    fail(`border 2->4 mm changed the path by ${(at4.w_mm - cleanRead.w_mm).toFixed(2)} mm, expected 4`);
+    fail(
+      `border arithmetic wrong: 0 -> ${base0.w_mm}, 2 -> ${at2.w_mm}, 4 -> ${at4.w_mm} mm`,
+    );
   }
 
-  const at0 = await setSlider(page, "Border", 0);
-  if (at0.w_mm < cleanRead.w_mm) pass("border 0 cuts on the artwork edge");
+  if (base0.w_mm < at2.w_mm) pass("border 0 cuts on the artwork edge");
   else fail("border 0 did not shrink the path");
 
   const negative = await setSlider(page, "Border", -1);
-  if (negative.w_mm < at0.w_mm) pass("a negative border cuts inside the artwork, for photos");
+  if (negative.w_mm < base0.w_mm) pass("a negative border cuts inside the artwork, for photos");
   else fail("a negative border did not cut inside");
 
   await setSlider(page, "Border", 2);
+  const atTwo = await settled(page);
 
   // ---- The finished size is the number the user typed
-  const beforeWidth = await page.locator(".readout").innerText();
   await page.fill('input[aria-label="Finished width in millimetres"]', "96");
-  const doubled = await settled(page, beforeWidth);
-  // Artwork doubles; the 2 mm border does not, so it is not simply 2x.
-  const expected = (cleanRead.w_mm - 4) * 2 + 4;
+  const doubled = await settled(page);
+  // The artwork doubles; the 2 mm border does not, so it is not simply 2x.
+  const expected = (atTwo.w_mm - 4) * 2 + 4;
   if (near(doubled.w_mm, expected, 1.2)) {
     pass(`doubling the width gives ${doubled.w_mm} mm — artwork scales, the border stays 2 mm`);
   } else {
     fail(`at 96 mm the path is ${doubled.w_mm} mm, expected about ${expected.toFixed(1)}`);
   }
   await page.fill('input[aria-label="Finished width in millimetres"]', "48");
-  await settled(page, await page.locator(".readout").innerText());
+  await settled(page);
 
   // ---- P1: the tolerance is what strips the painted border
   const greedy = await setSlider(page, "Background tolerance", 1);
-  if (greedy.w_mm > first.w_mm + 2) {
+  if (greedy.w_mm > atTwo.w_mm + 2) {
     pass(`at 1% tolerance the fake border survives and is traced (${greedy.w_mm} mm)`);
   } else {
     fail(`at 1% tolerance the path is ${greedy.w_mm} mm — the border should not have been stripped`);
@@ -258,6 +308,8 @@ const run = async () => {
     beforeSpike,
     { timeout: 30000 },
   );
+  // Rebuild, so "Border 0" means the artwork edge rather than Auto's choice.
+  await chooseTarget(page, "Rebuild the border");
   await setSlider(page, "Border", 0);
   const sharp = await setSlider(page, "Blade radius", 0);
   const blunt = await setSlider(page, "Blade radius", 1.5);
@@ -333,17 +385,20 @@ const run = async () => {
     { timeout: 30000 },
   );
   await page.fill('input[aria-label="Finished width in millimetres"]', "180");
-  const onPaper = await settled(page, await page.locator(".readout").innerText());
+  const onPaper = await settled(page);
 
   const warned = await page.locator(".rail.right").innerText();
-  if (/being eaten by the flood fill/.test(warned) || onPaper.stickers < 6) {
+  // Auto words it for a mode where the user did not pick the tolerance, so
+  // either sentence counts: both say artwork is being lost to the paper.
+  if (/being eaten by the flood fill|same tone as the paper and is being lost/.test(warned)
+      || onPaper.stickers < 6) {
     pass(`paper route on an illustrated sheet: ${onPaper.stickers} stickers, and the app says why`);
   } else {
     fail(`paper route reported ${onPaper.stickers} stickers with no warning — the amputation is silent`);
   }
 
   await page.click('.rail.right .seg button:has-text("Ink")');
-  const onInk = await settled(page, await page.locator(".readout").innerText());
+  const onInk = await settled(page);
 
   if (onInk.stickers === 6) pass(`ink route finds all 6 stickers on the aged sheet`);
   else fail(`ink route found ${onInk.stickers} stickers, expected 6`);
@@ -372,7 +427,7 @@ const run = async () => {
   // Hand the rest of the run the state it expects to start from.
   await page.click('.rail.right .seg button:has-text("Paper")');
   await page.fill('input[aria-label="Finished width in millimetres"]', "48");
-  await settled(page, await page.locator(".readout").innerText());
+  await settled(page);
 
 
 
@@ -410,40 +465,50 @@ const run = async () => {
     { timeout: 30000 },
   );
   await page.fill('input[aria-label="Finished width in millimetres"]', "180");
-  const six = await settled(page, await page.locator(".readout").innerText());
+  const six = await settled(page);
   if (six.stickers === 6) pass("six stickers on one sheet give six separate paths");
   else fail(`sheet of six traced as ${six.stickers} path(s)`);
 
-  // The readout carries the two numbers that decide whether the sheet welds.
-  if (/[\d.]+ mm apart, [\d.]+ mm needed/.test(six.raw)) {
-    pass(`the readout shows the gap against what the border needs`);
+  // The readout carries the gap between the finished cuts, which is the
+  // number that tells you whether the sheet is cuttable at this size.
+  if (/cuts [\d.]+ mm apart/.test(six.raw)) {
+    pass(`the readout shows how far apart the cuts are: ${six.raw.match(/cuts [\d.]+ mm apart/)[0]}`);
   } else {
     fail(`no gap in the readout: ${six.raw}`);
   }
 
   // The bug this was built for: the same sheet told it is one sticker wide.
-  // Nothing upstream changes — the gaps just scale down with the width until
-  // the blade radius closes them.
+  // Every gap scales down with the width. It used to weld the sheet into one
+  // path; now each sticker keeps its own territory and the border narrows
+  // where neighbours face each other, so the sheet survives — but the finished
+  // sizes are still wrong by the same factor, so it has to be said out loud.
+  // These discs have no painted border, so Auto cuts on their own edge and has
+  // no band to narrow. Rebuild one, which is where crowding can actually bite.
+  await chooseTarget(page, "Rebuild the border");
+  await setSlider(page, "Border", 2);
   await page.fill('input[aria-label="Finished width in millimetres"]', "48");
-  const welded = await settled(page, six.raw);
-  if (welded.stickers < 6) {
-    pass(`a one-sticker width welds the sheet: ${welded.stickers} path(s) from 6`);
+  const welded = await settled(page);
+  if (welded.stickers === 6) {
+    pass(`a one-sticker width no longer welds the sheet: still ${welded.stickers} paths`);
   } else {
-    fail(`expected the sheet to weld at 48 mm, got ${welded.stickers} paths`);
+    fail(`the sheet welded at 48 mm: ${welded.stickers} path(s) from 6`);
   }
 
   const said = (await page.locator("p.warn").allInnerTexts()).join(" ");
-  if (/merged into/.test(said)) pass("the weld is reported as a merge");
-  else fail(`the weld was not reported as a merge: ${said}`);
-  if (!/disappeared/.test(said)) pass("and not as a disappearance");
-  else fail(`the weld was called a disappearance: ${said}`);
+  if (/too close to a neighbour/.test(said)) {
+    pass("and the narrowed borders are reported");
+  } else {
+    fail(`the narrowing was not reported: ${said}`);
+  }
+  if (!/disappeared/.test(said)) pass("nothing is called a disappearance");
+  else fail(`a sticker was called a disappearance: ${said}`);
   // At 48 mm these are 2.2 mm apart — tight, but a layout somebody could have
   // meant. The width is only questioned once the spacing stops being physical.
   if (!/meant to be one sticker/i.test(said)) pass("a merely tight sheet does not accuse the width");
   else fail(`the width was questioned at a plausible 2.2 mm spacing: ${said}`);
 
   await page.fill('input[aria-label="Finished width in millimetres"]', "15");
-  const tiny = await settled(page, welded.raw);
+  const tiny = await settled(page);
   const saidTiny = (await page.locator("p.warn").allInnerTexts()).join(" ");
   if (/meant to be one sticker/i.test(saidTiny)) {
     pass(`sub-millimetre spacing questions the width (${tiny.raw.match(/([\d.]+) mm apart/)?.[1]} mm apart)`);
@@ -451,8 +516,9 @@ const run = async () => {
     fail(`the width was not questioned at sub-millimetre spacing: ${saidTiny}`);
   }
 
+  await chooseTarget(page, "Auto");
   await page.fill('input[aria-label="Finished width in millimetres"]', "180");
-  await settled(page, tiny.raw);
+  await settled(page);
 
   // Typing a width, rather than filling it in one go. Clearing the box used to
   // put a 1 back on the first keystroke, so the 1 you were deleting reappeared
@@ -470,15 +536,22 @@ const run = async () => {
   if (typed === "210") pass("and typed straight into: 210");
   else fail(`typing 210 gave "${typed}"`);
 
-  const at210 = await settled(page, await page.locator(".readout").innerText());
-  // The readout is the cut path, not the sheet: the artwork scales with the
-  // width while the 1.5 mm border does not. 176 mm of path at 180 mm is
-  // 173 mm of artwork, so at 210 it is 173 x 210/180 + 3 = 204.8.
-  if (near(at210.w_mm, 204.8, 1)) pass(`the typed width takes effect (${at210.w_mm} mm)`);
-  else fail(`typed 210 mm but the path is ${at210.w_mm} mm, expected 204.8`);
+  const at210 = await settled(page);
+  // Auto measures the painted border off the image, so it scales with the
+  // width along with everything else: the path at 210 mm is the path at 180 mm
+  // in the same proportion.
+  const scaled = (six.w_mm * 210) / 180;
+  if (near(at210.w_mm, scaled, 1.5)) {
+    pass(`the typed width takes effect (${at210.w_mm} mm, scaled from ${six.w_mm})`);
+  } else {
+    fail(`typed 210 mm but the path is ${at210.w_mm} mm, expected about ${scaled.toFixed(1)}`);
+  }
+
+  // ---- the cut path is drawn where you can see it
+
 
   await page.fill('input[aria-label="Finished width in millimetres"]', "180");
-  await settled(page, at210.raw);
+  await settled(page);
 
   // The caption promises cyan is the cut path, so there has to be cyan. It
   // used to be drawn one canvas pixel wide, which on a sheet worked at 1400 px
@@ -505,9 +578,17 @@ const run = async () => {
   }
 
   // ---- P7: the exports
+  //
+  // The Cricut pair insets the print image inside the cut line so Design
+  // Space's own trace of the image cannot bulge past the vector shape. That
+  // band is painted in the border colour, so it only exists when there is a
+  // border to hide it in — which means rebuilding one here.
+  await chooseTarget(page, "Rebuild the border");
+  await setSlider(page, "Border", 2);
+  const sixRebuilt = await settled(page);
   const [svgDl] = await Promise.all([
     page.waitForEvent("download", { timeout: 60000 }),
-    page.click('button:has-text("SVG — artwork + cut layer")'),
+    page.click('button:has-text("SVG artwork + cut")'),
   ]);
   const svgPath = join(OUT, "cutpath.svg");
   await svgDl.saveAs(svgPath);
@@ -521,8 +602,8 @@ const run = async () => {
   else fail("SVG does not embed the artwork");
 
   const svgW = Number(/width="([\d.]+)mm"/.exec(svg)?.[1] ?? "0");
-  if (near(svgW, six.w_mm, 0.2)) pass(`SVG document is ${svgW} mm, matching the readout`);
-  else fail(`SVG says ${svgW} mm but the app reported ${six.w_mm} mm`);
+  if (near(svgW, sixRebuilt.w_mm, 0.2)) pass(`SVG document is ${svgW} mm, matching the readout`);
+  else fail(`SVG says ${svgW} mm but the app reported ${sixRebuilt.w_mm} mm`);
 
   const [pngDl] = await Promise.all([
     page.waitForEvent("download", { timeout: 60000 }),
@@ -534,9 +615,9 @@ const run = async () => {
   // PNG signature, then IHDR width/height at a known offset.
   const pw = png.readUInt32BE(16);
   const ph = png.readUInt32BE(20);
-  const expectPx = Math.round((six.w_mm / 25.4) * 300);
+  const expectPx = Math.round((sixRebuilt.w_mm / 25.4) * 300);
   if (near(pw, expectPx, Math.max(4, expectPx * 0.02))) {
-    pass(`Cricut PNG is ${pw} x ${ph} px — ${six.w_mm} mm at 300 dpi`);
+    pass(`Cricut PNG is ${pw} x ${ph} px — ${sixRebuilt.w_mm} mm at 300 dpi`);
   } else {
     fail(`Cricut PNG is ${pw} px wide, expected about ${expectPx}`);
   }
@@ -580,8 +661,8 @@ const run = async () => {
     }
     // Design Space reads raw SVG units at 72 to the inch.
     const cutW = (Number(/width="([\d.]+)"/.exec(cutSvg)?.[1] ?? "0") * 25.4) / 72;
-    if (near(cutW, six.w_mm, 0.2)) pass(`cut line is ${cutW.toFixed(2)} mm, matching the readout`);
-    else fail(`cut line is ${cutW} mm but the app reported ${six.w_mm} mm`);
+    if (near(cutW, sixRebuilt.w_mm, 0.2)) pass(`cut line is ${cutW.toFixed(2)} mm, matching the readout`);
+    else fail(`cut line is ${cutW} mm but the app reported ${sixRebuilt.w_mm} mm`);
 
     const printWpx = printPng.readUInt32BE(16);
     const printWmm = (printWpx / 300) * 25.4;
