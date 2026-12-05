@@ -253,6 +253,14 @@ export type MaskReport = {
   source: "alpha" | "background" | "ink";
   /** Fraction of pixels that ended up as artwork. */
   coverage: number;
+  /**
+   * Fraction of the artwork the flood fill ate, when it ate a measurable
+   * amount. Reported as a number rather than only as a sentence because it is
+   * the one mask failure with no other symptom — the sticker count does not
+   * move — so the pipeline has to be able to raise it even in Auto, where the
+   * wording about which slider to move would make no sense.
+   */
+  lost?: number;
   warnings: string[];
 };
 
@@ -325,15 +333,17 @@ export const buildMask = (
   // parts of every sticker and the count never changes. Measure it directly.
   // Not when the border is being kept: there the flood is meant to stop at the
   // sticker's edge, and the pale interior is recovered by filling the outline.
+  let lost: number | undefined;
   if (route === "background" && o.target !== "sticker" && coverage > 0.01 && coverage < 0.985) {
     const tight = maskFromBackground(filtered, Math.min(TIGHT_TOLERANCE, o.backgroundTolerance));
-    const lost = amputationRatio(mask, tight);
-    if (lost > AMPUTATION_LIMIT) {
+    const eaten = amputationRatio(mask, tight);
+    if (eaten > AMPUTATION_LIMIT) {
+      lost = eaten;
       warnings.push(
-        `About ${Math.round(lost * 100)}% of the artwork is being eaten by the flood fill — pale areas sitting on pale paper. The sticker count will not show this. Switch to the Ink route, or drop Background tolerance below ${Math.round(TIGHT_TOLERANCE * 100)}%.`,
+        `About ${Math.round(eaten * 100)}% of the artwork is being eaten by the flood fill — pale areas sitting on pale paper. The sticker count will not show this. Switch to the Ink route, or drop Background tolerance below ${Math.round(TIGHT_TOLERANCE * 100)}%.`,
       );
     }
   }
 
-  return { mask, source: route, coverage, warnings };
+  return { mask, source: route, coverage, lost, warnings };
 };

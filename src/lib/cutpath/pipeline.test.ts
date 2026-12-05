@@ -446,3 +446,67 @@ describe("a sheet with painted borders", () => {
     expect(r.stats.stickers).toBe(2);
   });
 });
+
+describe("what Auto does with a border somebody painted", () => {
+  /** Big enough for the painted border to be measured properly. */
+  const clean = () => stickerWithFakeBorder(600, false);
+  const wobbly = () => stickerWithFakeBorder(600, true);
+  const opts = (over: Partial<CutPathSettings> = {}) => settings({ width_mm: 48, ...over });
+
+  it("follows a clean painted border rather than replacing it", () => {
+    // The panel promises "its edge is clean enough to follow". When it is,
+    // following it keeps the border the artist actually drew.
+    const r = runCutPath(clean(), opts({ target: "auto" }));
+    expect(r.stats.target).toBe("sticker");
+    expect(r.stats.border_mm).toBe(0);
+    expect(r.stats.warnings.join(" ")).not.toMatch(/varies in width/);
+  });
+
+  it("rebuilds a wobbly one, because that edge is the thing this tool exists for", () => {
+    // A border that wobbles has no geometry behind it. Following it hands the
+    // wobble to the blade, which was the whole complaint the tool was built on.
+    const r = runCutPath(wobbly(), opts({ target: "auto" }));
+    expect(r.stats.target).toBe("artwork");
+    expect(r.stats.border_mm).toBeGreaterThan(0);
+  });
+
+  it("says why it threw the painted border away", () => {
+    const r = runCutPath(wobbly(), opts({ target: "auto" }));
+    const said = r.stats.warnings.join(" ");
+    expect(said).toMatch(/varies in width by about \d+%/);
+    expect(said).toMatch(/Keep its border/);
+  });
+
+  it("rebuilds it to the size it was painted, not to the slider", () => {
+    // The rebuilt sticker comes out the same size as a cleanly-drawn one: the
+    // border it lost is measured off the image and given back as geometry, so
+    // what changes is the quality of the edge, not the finished sticker.
+    const kept = runCutPath(clean(), opts({ target: "auto" }));
+    const rebuilt = runCutPath(wobbly(), opts({ target: "auto" }));
+    expect(rebuilt.stats.w_mm).toBeCloseTo(kept.stats.w_mm, 0);
+    // And it ignored the 2 mm default sitting in the slider.
+    expect(rebuilt.stats.border_mm).toBeGreaterThan(3);
+  });
+
+  it("still does as it is told when the choice is not Auto's to make", () => {
+    // "Keep its border" means keep it, wobble and all.
+    const keep = runCutPath(wobbly(), opts({ target: "sticker" }));
+    expect(keep.stats.target).toBe("sticker");
+    expect(keep.stats.warnings.join(" ")).not.toMatch(/varies in width/);
+
+    // "Rebuild the border" means the slider decides, not the painted width.
+    const rebuild = runCutPath(wobbly(), opts({ target: "artwork", border_mm: 2 }));
+    expect(rebuild.stats.target).toBe("artwork");
+    expect(rebuild.stats.border_mm).toBe(2);
+  });
+
+  it("moves the path by exactly what the border says, which is the P5 promise", () => {
+    const at = (border_mm: number) =>
+      runCutPath(clean(), opts({ target: "artwork", border_mm })).stats.w_mm;
+    const a0 = at(0);
+    // Each millimetre of border adds two to the width: one on each side.
+    expect(at(2) - a0).toBeCloseTo(4, 0);
+    expect(at(4) - a0).toBeCloseTo(8, 0);
+    expect(at(4) - at(2)).toBeCloseTo(4, 0);
+  });
+});
