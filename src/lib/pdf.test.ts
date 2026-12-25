@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { PDFDocument } from "pdf-lib";
 import type { PrintItem, Project } from "../types";
 import { DEFAULT_SETTINGS } from "../types";
 import { TEMPLATES, templateById } from "../data/templates";
@@ -88,6 +89,19 @@ const run = async (project: Project, items: PrintItem[]) => {
   const pages = await inspectPdf(res.bytes);
   return { res, pages };
 };
+
+describe("Journal names on paper", () => {
+  it.each(["Amalfi 🍋", "東京", "Renée – été", "Wales\n2026"])(
+    "exports %s without changing the saved name or PDF metadata",
+    async (name) => {
+      const project = emptyProject({ name });
+      const { res, pages } = await run(project, [item("P1", 54, 72)]);
+      expect(project.name).toBe(name);
+      expect((await PDFDocument.load(res.bytes)).getTitle()).toContain(name);
+      expect(pages.at(-1)?.images[0]?.w_mm).toBeCloseTo(54, 9);
+    },
+  );
+});
 
 describe("S6 — dimensional accuracy", () => {
   it("a 54 mm photo measures 54 mm", async () => {

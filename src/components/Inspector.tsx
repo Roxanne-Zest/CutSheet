@@ -49,6 +49,7 @@ export function Inspector({
         </span>
         <input
           type="range"
+          aria-label="Zoom"
           min={1}
           max={MAX_ZOOM}
           step={0.01}
@@ -66,6 +67,7 @@ export function Inspector({
         </span>
         <input
           type="range"
+          aria-label="Straighten"
           min={-15}
           max={15}
           step={0.1}

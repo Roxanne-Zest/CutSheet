@@ -5,6 +5,9 @@
  * Run with the dev server up:  node e2e/smoke.mjs [url]
  */
 import { dismissTour, launch } from "./browser.mjs";
+import { checkStorageFixes } from "./storageFixes.mjs";
+import { checkPrintFixes } from "./printFixes.mjs";
+import { checkStudio } from "./studioChecks.mjs";
 import { PDFDocument } from "pdf-lib";
 import { inflateSync } from "node:zlib";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -75,6 +78,7 @@ const run = async () => {
   // something else.
   await page.waitForSelector(".seg.modes button");
   await page.click('.seg.modes button:has-text("Journal")');
+  await page.getByRole("button", { name: "Layouts", exact: true }).click();
   await page.waitForSelector(".layouts button");
 
   // ---- pick a layout
@@ -136,6 +140,7 @@ const run = async () => {
   }
 
   // ---- picking a layout must ADD a spread, never re-flow the one you are on
+  await page.getByRole("button", { name: "Layouts", exact: true }).click();
   await page.click('.layouts button:has-text("Collage scatter")');
   await page.waitForSelector(".strip-item");
   const spreadCount = await page.locator(".strip-item").count();
@@ -149,6 +154,7 @@ const run = async () => {
   else fail(`original spread lost photos: ${kept} of 4 remain`);
 
   // ---- re-flowing to a smaller layout is deliberate, and asks first
+  await page.getByRole("button", { name: "Layouts", exact: true }).click();
   await page.click('.rail .seg button:has-text("Change spread 1")');
   await page.click('.layouts button:has-text("Two stacked")');
   await page.waitForSelector(".confirm");
@@ -165,6 +171,7 @@ const run = async () => {
   else fail(`cancel lost photos: ${afterCancel} of 4 remain`);
 
   // ---- put a photo on the second spread so the plan has two populated spreads
+  await page.getByRole("button", { name: "Photos", exact: true }).click();
   await page.locator(".strip-item").nth(1).click();
   await page.locator(".chip").nth(0).click();
   await page.locator(".spread-wrap .spread .slot").nth(0).click();
@@ -174,6 +181,7 @@ const run = async () => {
   await page.locator(".spread-wrap .spread .slot").nth(0).click();
   await page.locator('.rail.right button:has-text("Arch")').click();
   pass("arch shape applied to a slot");
+  await page.getByRole("button", { name: "Print sheets", exact: true }).click();
 
   // ---- the P-ID warning shows exactly while the numbers would hit a photo
   const gapButton = (g) => page.locator(".rail.right .field", { hasText: "Gap between photos" })
@@ -206,9 +214,11 @@ const run = async () => {
   else fail("app reported no sheets to print");
 
   // ---- generate
+  await page.click('button:has-text("Generate A4 PDF")');
+  await page.getByRole("dialog", { name: "Before you print" }).waitFor();
   const [download] = await Promise.all([
     page.waitForEvent("download", { timeout: 60000 }),
-    page.click('button:has-text("Generate A4 PDF")'),
+    page.getByRole("button", { name: "Download PDF", exact: true }).click(),
   ]);
   const pdfPath = join(OUT, "cutsheet.pdf");
   await download.saveAs(pdfPath);
@@ -313,6 +323,9 @@ if (rulersFound === expectedSheets && expectedSheets > 0) {
   else pass("no console errors");
 
   writeFileSync(join(OUT, "sizes.json"), JSON.stringify([...sizes], null, 2));
+  await checkStudio(page, OUT);
+  await checkStorageFixes(browser, URL_);
+  await checkPrintFixes(browser, URL_);
   await browser.close();
 };
 

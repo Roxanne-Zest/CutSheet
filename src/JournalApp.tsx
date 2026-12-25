@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import type {
   Asset,
   OutputSettings,
   Placement,
   Project,
   Slot,
-  SlotShape,
   Spread,
 } from "./types";
 import { DEFAULT_SETTINGS } from "./types";
@@ -23,7 +22,7 @@ import {
   remapCropQuarter,
 } from "./lib/geometry";
 import type { CropContext } from "./lib/geometry";
-import { buildPrintItems, labelsLandOnPhotos, resolveShape } from "./lib/printItems";
+import { buildPrintItems, resolveShape } from "./lib/printItems";
 import { dropCount, formatChangeDrops, remapTemplate } from "./lib/layoutChange";
 import { generatePdf, packProject } from "./lib/pdf";
 import { loadSource, readImageMeta, graySquare } from "./lib/raster";
@@ -32,13 +31,23 @@ import { SIG_SIZE, signatureOf } from "./lib/dedupe";
 import type { ArrangeReport } from "./lib/autoLayout";
 import type { Source } from "./lib/raster";
 import * as db from "./lib/db";
+import { useProjectSave } from "./lib/useProjectSave";
+import { PrintCheck } from "./components/PrintCheck";
 import { APP_SLUG } from "./lib/app";
 import { uid } from "./lib/id";
 import { PhotoTray } from "./components/PhotoTray";
 import { LayoutGallery } from "./components/LayoutGallery";
-import { SpreadView } from "./components/SpreadView";
+import { createPortal } from "react-dom";
+import { JournalBook } from "./components/JournalBook";
+import type { SlotRef } from "./components/JournalBook";
+import { Icon } from "./components/Icon";
+import { sampleJournal } from "./lib/sampleJournal";
+import { editHistory, emptyHistory, reorder, swapSlots } from "./lib/journalEdits";
+import type { Change } from "./lib/journalEdits";
+import { StudioDialog } from "./components/StudioDialog";
 import { Inspector } from "./components/Inspector";
-import { SheetPreview } from "./components/SheetPreview";
+import { PrintStudio } from "./components/PrintStudio";
+import "./studio.css";
 import { TripArranger } from "./components/TripArranger";
 
 type ImageSize = { w_px: number; h_px: number };
@@ -49,7 +58,7 @@ const newProject = (): Project => ({
   formatId: "a5",
   spreads: [],
   settings: { ...DEFAULT_SETTINGS },
-  updatedAt: Date.now(),
+  updatedAt: 0,
 });
 
 /**
@@ -76,8 +85,59 @@ type PendingChange =
   | { kind: "template"; templateId: string; name: string; drops: number }
   | { kind: "format"; formatId: string; name: string; drops: number };
 
-export function JournalApp() {
-  const [project, setProject] = useState<Project | null>(null);
+type JournalProps = {
+  actionsRoot: HTMLElement | null;
+  active: boolean;
+  onPrinterCheck: () => void;
+};
+type View = "arrange" | "print" | "cut";
+
+export function JournalApp(props: JournalProps) {
+  const [session, setSession] = useState<"saved" | "sample" | File[]>("saved");
+  const sample = session === "sample";
+  return (
+    <Editor key={sample ? "sample" : "saved"} {...props} sample={sample}
+      initialFiles={Array.isArray(session) ? session : null}
+      onStart={(files) => setSession(Array.from(files))}
+      onSample={(open) => setSession(open ? "sample" : "saved")} />
+  );
+}
+
+function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initialFiles, onStart }: JournalProps & {
+  sample: boolean;
+  onSample: (open: boolean) => void;
+  initialFiles: File[] | null;
+  onStart: (files: FileList) => void;
+}) {
+  const [history, dispatch] = useReducer(editHistory, emptyHistory);
+  const project = history.current;
+  const setProject = (change: Change, group?: string) =>
+    dispatch({ kind: "edit", change, group, time: Date.now() });
+  const [view, setView] = useState<View>("arrange");
+  const [overview, setOverview] = useState(false);
+  const [panel, setPanel] = useState<"photos" | "layouts">("photos");
+  const [dialog, setDialog] = useState<"project" | "trip" | "delete" | "proof" | null>(null);
+  const [swapping, setSwapping] = useState<SlotRef | null>(null);
+  const [ready, setReady] = useState<{ project: Project; first: number; last: number; visible: boolean } | null>(null);
+  const [cutPosition, setCutPosition] = useState<{ project: Project; index: number } | null>(null);
+  const [printerChecked, setPrinterChecked] = useState(false);
+  const [justAddedIds, setJustAddedIds] = useState<string[] | null>(null);
+  const needsExport = !!ready && ready.project !== project;
+  const exportJob = useRef<AbortController | null>(null);
+  const [otherProjects, setOtherProjects] = useState<Project[]>([]);
+  const [removing, setRemoving] = useState<Asset | null>(null);
+  const [reading, setReading] = useState(false);
+  const rail = useRef<HTMLElement>(null);
+  const [drawer, setDrawer] = useState(false);
+  const showPanel = (next: "photos" | "layouts") => {
+    setSlotId(null);
+    setPanel(next);
+    setDrawer(true);
+    rail.current?.scrollTo(0, 0);
+    requestAnimationFrame(() => {
+      rail.current?.querySelector<HTMLButtonElement>(".rail-tabs .active")?.focus({ preventScroll: true });
+    });
+  };
   const [assets, setAssets] = useState<Asset[]>([]);
   const [sources, setSources] = useState<Map<string, Source>>(new Map());
   const [spreadId, setSpreadId] = useState<string | null>(null);
@@ -96,20 +156,32 @@ export function JournalApp() {
   const [pending, setPending] = useState<PendingChange | null>(null);
   /** The spreads as they were before the last arrange, for Undo. */
   const [beforeArrange, setBeforeArrange] = useState<Spread[] | null>(null);
-  const saveTimer = useRef<number | null>(null);
+  const saves = useProjectSave(project, sample, assets, setError);
 
-  // ---- load
+  // A sample gets its own editor session and never touches the saved project.
   useEffect(() => {
-    void (async () => {
-      const [projects, stored] = await Promise.all([db.loadProjects(), db.loadAssets()]);
-      setAssets(stored);
-      const loaded = projects[0] ?? newProject();
-      // Older saves may predate a setting; fill the gaps.
-      loaded.settings = { ...DEFAULT_SETTINGS, ...loaded.settings };
-      setProject(loaded);
+    const controller = new AbortController();
+    async function load() {
+      const { signal } = controller;
+      const data = sample
+        ? await sampleJournal(signal)
+        : await Promise.all([db.loadProjects(), db.loadAssets()]).then(([projects, assets]) =>
+            ({ project: initialFiles ? newProject() : db.lastProject(projects) ?? newProject(), assets }));
+      if (signal.aborted) return;
+      const loaded = data.project;
+      setAssets(data.assets);
+      dispatch({ kind: "reset", change: {
+        ...loaded, settings: { ...DEFAULT_SETTINGS, ...loaded.settings },
+      } });
       setSpreadId(loaded.spreads[0]?.id ?? null);
-    })();
-  }, []);
+    }
+    void load().catch(() => {
+      if (!controller.signal.aborted) setError(sample
+        ? "Couldn’t open the sample. Check your connection and try again."
+        : "Couldn’t open your saved projects. Check that browser storage is available.");
+    });
+    return () => controller.abort();
+  }, [sample, initialFiles]);
 
   // ---- decode photos once each
   useEffect(() => {
@@ -123,7 +195,7 @@ export function JournalApp() {
           next.set(a.id, await loadSource(a.blob));
           changed = true;
         } catch {
-          // A photo we cannot decode simply stays unavailable.
+          if (!cancelled) setError("A photo could not be decoded. Add the original again before printing.");
         }
       }
       if (changed && !cancelled) setSources(next);
@@ -144,7 +216,7 @@ export function JournalApp() {
   useEffect(() => {
     let cancelled = false;
     const missing = assets.filter((a) => !a.thumb && sources.has(a.id));
-    if (missing.length === 0) return;
+    if (sample || missing.length === 0) return;
 
     void (async () => {
       const signed: Asset[] = [];
@@ -155,7 +227,7 @@ export function JournalApp() {
           const gray = graySquare(src.bitmap, src.w_px, src.h_px);
           if (gray.length === 0) continue;
           const next = { ...a, ...signatureOf(gray, SIG_SIZE, SIG_SIZE) };
-          await db.saveAsset(next);
+          await db.updateAsset(next);
           signed.push(next);
         } catch {
           // Unsignable is not an error: it simply never counts as a duplicate.
@@ -169,16 +241,9 @@ export function JournalApp() {
     return () => {
       cancelled = true;
     };
-  }, [assets, sources]);
+  }, [assets, sources, sample]);
 
-  // ---- autosave
-  useEffect(() => {
-    if (!project) return;
-    if (saveTimer.current) window.clearTimeout(saveTimer.current);
-    saveTimer.current = window.setTimeout(() => {
-      void db.saveProject(project);
-    }, 400);
-  }, [project]);
+  useEffect(() => () => exportJob.current?.abort(), []);
 
   /** Pixel dimensions by asset id — available as soon as a photo is added. */
   const dims = useMemo(() => {
@@ -195,14 +260,8 @@ export function JournalApp() {
   const spread = project?.spreads.find((s) => s.id === spreadId) ?? null;
   const template = spread ? templateById(spread.templateId) : undefined;
 
-  const shapeOf = useCallback(
-    (slot: Slot, placement: Placement | undefined): SlotShape =>
-      project ? resolveShape(slot, placement, project.settings) : slot.shape,
-    [project],
-  );
-
-  // ---- crops are re-normalised whenever the slot they sit in changes shape
-  useEffect(() => {
+  // Refit before paint so a swap never shows or exports the previous aspect ratio.
+  useLayoutEffect(() => {
     if (!project || dims.size === 0) return;
     let dirty = false;
     const spreads = project.spreads.map((sp) => {
@@ -225,7 +284,7 @@ export function JournalApp() {
       });
       return dirty ? { ...sp, placements } : sp;
     });
-    if (dirty) setProject({ ...project, spreads });
+    if (dirty) dispatch({ kind: "normalise", project: { ...project, spreads } });
   }, [project, dims]);
 
   // Change mode is deliberate and transient — never carried to another spread.
@@ -234,6 +293,7 @@ export function JournalApp() {
     setPending(null);
   }, [spreadId]);
 
+  const photoNames = useMemo(() => new Map(assets.map((a) => [a.id, a.name])), [assets]);
   const items = useMemo(() => (project ? buildPrintItems(project) : []), [project]);
 
   const packed = useMemo(
@@ -248,16 +308,6 @@ export function JournalApp() {
         : null,
     [items, project],
   );
-
-  /** P-IDs for the spread on screen, so the editor agrees with the plan page. */
-  const labelsForSpread = useMemo(() => {
-    const out = new Map<string, string>();
-    if (!spread) return out;
-    for (const i of items) {
-      if (i.fromSpread === spread.id) out.set(i.fromSlot, i.label);
-    }
-    return out;
-  }, [items, spread]);
 
   /** Photos already sitting in a slot, so an arrange can leave them alone. */
   const placedIds = useMemo(() => {
@@ -281,31 +331,67 @@ export function JournalApp() {
   }, [items]);
 
   // ---- mutations
-  const patchProject = (patch: Partial<Project>) =>
-    setProject((p) => (p ? { ...p, ...patch } : p));
-
   const patchSettings = (patch: Partial<OutputSettings>) =>
-    setProject((p) => (p ? { ...p, settings: { ...p.settings, ...patch } } : p));
+    setProject((p) => ({ ...p, settings: { ...p.settings, ...patch } }));
 
-  const patchSpread = (id: string, fn: (s: Spread) => Spread) =>
-    setProject((p) =>
-      p ? { ...p, spreads: p.spreads.map((s) => (s.id === id ? fn(s) : s)) } : p,
-    );
+  const patchSpread = (id: string, fn: (s: Spread) => Spread, group?: string) =>
+    setProject((p) => ({
+      ...p, spreads: p.spreads.map((s) => (s.id === id ? fn(s) : s)),
+    }), group);
 
   const patchPlacement = (
-    targetSlotId: string,
-    fn: (p: Placement) => Placement,
+    target: SlotRef, fn: (p: Placement) => Placement, group?: string,
   ) => {
-    if (!spread) return;
-    patchSpread(spread.id, (s) => ({
+    patchSpread(target.spreadId, (s) => ({
       ...s,
-      placements: s.placements.map((p) => (p.slotId === targetSlotId ? fn(p) : p)),
-    }));
+      placements: s.placements.map((p) => (p.slotId === target.slotId ? fn(p) : p)),
+    }), group);
+  };
+
+  const showPage = (id: string | null) => {
+    setSpreadId(id);
+    setSlotId(null);
+    setAssetId(null);
+    setDrawer(false);
+  };
+
+  const navigate = (next: View) => {
+    if (next === "cut" && needsExport) {
+      setDialog("proof");
+      return;
+    }
+    setView(next);
+    setSwapping(null);
+    setDrawer(false);
+    setAssetId(null);
+    setSlotId(null);
+  };
+
+  const travel = (kind: "undo" | "redo") => {
+    const next = (kind === "undo" ? history.past : history.future).at(-1);
+    if (!next) return;
+    dispatch({ kind });
+    setSwapping(null);
+    setBeforeArrange(null);
+    setPending(null);
+    showPage(next.spreads.find((s) => s.id === spreadId)?.id ?? next.spreads[0]?.id ?? null);
+    if (!buildPrintItems(next).length) navigate("arrange");
+    else if (view === "cut") navigate("print");
+  };
+
+  const doneWithLayout = () => {
+    setPanel("photos");
+    setDrawer(false);
+    setAssetId(null);
+    setSwapping(null);
+    rail.current?.scrollTo(0, 0);
   };
 
   const addSpread = (templateId: string) => {
     const s: Spread = { id: uid("spr"), templateId, placements: [] };
-    setProject((p) => (p ? { ...p, spreads: [...p.spreads, s] } : p));
+    setProject((p) => ({ ...p, spreads: [...p.spreads, s] }));
+    doneWithLayout();
+    setOverview(false);
     setSpreadId(s.id);
     setSlotId(null);
   };
@@ -326,7 +412,11 @@ export function JournalApp() {
     }));
     if (made.length === 0) return;
 
+    setJustAddedIds(null);
     setBeforeArrange(project.spreads);
+    setDialog(null);
+    doneWithLayout();
+    setOverview(false);
     const spreads = scope === "all" ? made : [...project.spreads, ...made];
     setProject({ ...project, spreads });
     setSpreadId(made[0].id);
@@ -337,7 +427,8 @@ export function JournalApp() {
 
   const undoArrangement = () => {
     if (!beforeArrange) return;
-    setProject((p) => (p ? { ...p, spreads: beforeArrange } : p));
+    setProject((p) => ({ ...p, spreads: beforeArrange }));
+    setOverview(false);
     setSpreadId(beforeArrange[0]?.id ?? null);
     setSlotId(null);
     setBeforeArrange(null);
@@ -348,6 +439,7 @@ export function JournalApp() {
     if (!spread) return;
     const next = templateById(templateId);
     if (!next) return;
+    doneWithLayout();
     patchSpread(spread.id, (s) => ({
       ...s,
       templateId,
@@ -373,13 +465,16 @@ export function JournalApp() {
   };
 
   const removeSpread = (id: string) => {
-    setProject((p) => (p ? { ...p, spreads: p.spreads.filter((s) => s.id !== id) } : p));
-    if (spreadId === id) setSpreadId(null);
+    const remaining = project?.spreads.filter((s) => s.id !== id) ?? [];
+    setProject((p) => ({ ...p, spreads: remaining }));
+    setDialog(null);
+    showPage(remaining[0]?.id ?? null);
+    doneWithLayout();
   };
 
   const applyFormat = (formatId: string) => {
+    setBeforeArrange(null);
     setProject((p) => {
-      if (!p) return p;
       // Carry each spread to the closest layout the new format offers.
       const spreads = p.spreads.map((s) => {
         const current = templateById(s.templateId);
@@ -415,9 +510,11 @@ export function JournalApp() {
     applyFormat(formatId);
   };
 
-  const placeAsset = (targetSlotId: string, targetAssetId: string) => {
-    if (!spread || !template) return;
-    const slot = template.slots.find((s) => s.id === targetSlotId);
+  const placeAsset = (target: SlotRef, targetAssetId: string) => {
+    const dest = project?.spreads.find((sp) => sp.id === target.spreadId);
+    if (!dest) return;
+    const targetSlotId = target.slotId;
+    const slot = templateById(dest.templateId)?.slots.find((s) => s.id === targetSlotId);
     const size = dims.get(targetAssetId);
     if (!slot || !size) return;
 
@@ -432,21 +529,25 @@ export function JournalApp() {
     // Crop-to-fill on drop: any aspect ratio fills its slot.
     base.crop = fillCrop(cropContextFor(base, size, slot));
 
-    patchSpread(spread.id, (s) => ({
+    patchSpread(target.spreadId, (s) => ({
       ...s,
       placements: [
         ...s.placements.filter((p) => p.slotId !== targetSlotId),
         { ...base, shape: s.placements.find((p) => p.slotId === targetSlotId)?.shape },
       ],
     }));
-    setSlotId(targetSlotId);
+    setSpreadId(target.spreadId);
+    setAssetId(null);
+    setSwapping(null);
+    setSlotId(null);
+    setDrawer(false);
   };
 
   const rotatePlacement = (turns: number) => {
-    if (!slotId || !template) return;
+    if (!slotId || !template || !spreadId) return;
     const slot = template.slots.find((s) => s.id === slotId);
     if (!slot) return;
-    patchPlacement(slotId, (p) => {
+    patchPlacement({ spreadId, slotId }, (p) => {
       const size = dims.get(p.assetId);
       if (!size) return p;
       const rotation = addQuarter(p.rotation, turns);
@@ -456,16 +557,16 @@ export function JournalApp() {
   };
 
   const changePlacement = (patch: Partial<Placement>) => {
-    if (!slotId || !template) return;
+    if (!slotId || !template || !spreadId) return;
     const slot = template.slots.find((s) => s.id === slotId);
     if (!slot) return;
-    patchPlacement(slotId, (p) => {
+    patchPlacement({ spreadId, slotId }, (p) => {
       const merged = { ...p, ...patch };
       const size = dims.get(merged.assetId);
       if (!size) return merged;
       // Straighten changes the largest crop that fits, so re-check the bounds.
       return { ...merged, crop: normalizeCrop(merged.crop, cropContextFor(merged, size, slot)) };
-    });
+    }, patch.crop || patch.straighten_deg !== undefined ? `crop:${spreadId}:${slotId}` : undefined);
   };
 
   const clearSlot = () => {
@@ -476,8 +577,12 @@ export function JournalApp() {
     }));
   };
 
-  const addPhotos = async (files: FileList) => {
+  const addPhotos = async (files: FileList | File[]) => {
+    if (reading || sample) return;
+    setReading(true);
+    setError(null);
     const added: Asset[] = [];
+    const lastOrder = assets.reduce((n, a) => Math.max(n, a.trayOrder ?? 0), 0);
     for (const file of Array.from(files)) {
       if (!file.type.startsWith("image/")) continue;
       try {
@@ -487,40 +592,67 @@ export function JournalApp() {
           name: file.name,
           type: file.type,
           blob: file,
+          trayOrder: lastOrder + added.length + 1,
           ...size,
           ...when,
         };
         await db.saveAsset(asset);
         added.push(asset);
       } catch {
-        setError(`Could not read ${file.name}. Is it a JPEG or PNG?`);
+        setError(`Could not add ${file.name}. Check the file type and available storage.`);
       }
     }
-    if (added.length) setAssets((a) => [...a, ...added]);
+    if (added.length) {
+      setJustAddedIds(added.map((a) => a.id));
+      setAssets((a) => [...a, ...added]);
+      setPanel("photos");
+      setDrawer(false);
+      if (!project?.spreads.length && added.length > 1) setDialog("trip");
+    }
+    setReading(false);
   };
 
+  // Choose files before leaving the sample. Cancelling the picker leaves the
+  // sample in place. A successful selection starts a separate saved journal.
+  const importSelection = useEffectEvent((files: File[]) => void addPhotos(files));
+  const started = useRef(false);
+  useEffect(() => {
+    if (!project || !initialFiles || started.current) return;
+    started.current = true;
+    importSelection(initialFiles);
+  }, [initialFiles, project]);
+
   const removePhoto = async (id: string) => {
-    await db.deleteAsset(id);
+    setRemoving(null);
+    if (!sample && project) {
+      const retained = await saves.remove([id]);
+      if (!retained) return;
+      if (retained.size) {
+        setError("This photo is used in another journal. Remove it from those pages first.");
+        return;
+      }
+    }
+    setAssetId(null);
+    setSwapping(null);
     // Undoing back to a spread that still points at a deleted photo would put
     // an empty slot on the page and call it the old arrangement.
     setBeforeArrange(null);
+    setJustAddedIds((ids) => ids?.filter((other) => other !== id) ?? null);
     setAssets((a) => a.filter((x) => x.id !== id));
     setSources((s) => {
       const next = new Map(s);
       next.delete(id);
       return next;
     });
-    setProject((p) =>
-      p
-        ? {
-            ...p,
-            spreads: p.spreads.map((s) => ({
-              ...s,
-              placements: s.placements.filter((pl) => pl.assetId !== id),
-            })),
-          }
-        : p,
-    );
+    dispatch({ kind: "reset", change: (p) =>
+      ({
+        ...p,
+        spreads: p.spreads.map((s) => ({
+          ...s,
+          placements: s.placements.filter((pl) => pl.assetId !== id),
+        })),
+      }),
+    });
   };
 
   /**
@@ -532,20 +664,32 @@ export function JournalApp() {
    * project you built is still there to drop a fresh set of photos into.
    */
   const clearPhotos = async () => {
-    await Promise.all(assets.map((a) => db.deleteAsset(a.id)));
-    setAssets([]);
-    setSources(new Map());
+    if (!project) return;
+    const retained = sample ? new Set<string>() : await saves.remove(assets.map((a) => a.id), true);
+    if (!retained) return;
+    setJustAddedIds(null);
+    if (retained.size) setError("Photos used in other journals were kept in the tray.");
+    setSwapping(null);
+    setAssets((list) => list.filter((a) => retained.has(a.id)));
+    setSources((list) => new Map([...list].filter(([id]) => retained.has(id))));
     setAssetId(null);
     setBeforeArrange(null);
-    setProject((p) =>
-      p
-        ? { ...p, spreads: p.spreads.map((s) => ({ ...s, placements: [] })) }
-        : p,
-    );
+    dispatch({ kind: "reset", change: (p) =>
+      ({ ...p, spreads: p.spreads.map((s) => ({ ...s, placements: [] })) }),
+    });
+  };
+
+  const closeProof = () => {
+    exportJob.current?.abort();
+    exportJob.current = null;
+    setBusy(null);
+    setDialog(null);
   };
 
   const generate = async () => {
-    if (!project) return;
+    if (!project || !packed || !canPrint || exportJob.current) return;
+    const job = new AbortController();
+    exportJob.current = job;
     setError(null);
     setBusy({ done: 0, total: 1, label: "Starting" });
     try {
@@ -553,179 +697,465 @@ export function JournalApp() {
         project,
         items,
         sources,
-        onProgress: (done, total, label) => setBusy({ done, total, label }),
+        onProgress: (done, total, label) => {
+          job.signal.throwIfAborted();
+          setBusy({ done, total, label });
+        },
       });
+      if (job.signal.aborted) return;
+      if (res.unplaceable.length || res.sheets !== packed.sheets ||
+          res.packResult.placements.length !== packed.placements.length ||
+          res.packResult.placements.some((print, i) => {
+            const preview = packed.placements[i];
+            return print.itemId !== preview.itemId || print.copy !== preview.copy ||
+              print.sheet !== preview.sheet || print.rotated !== preview.rotated ||
+              print.x_mm !== preview.x_mm || print.y_mm !== preview.y_mm;
+          })) {
+        throw new Error("The PDF didn’t match the preview. Check the print settings and try again.");
+      }
       const blob = new Blob([res.bytes as BlobPart], { type: "application/pdf" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
       a.download = `${(project.name || APP_SLUG).replace(/[^\w-]+/g, "-")}.pdf`;
       a.click();
-      URL.revokeObjectURL(url);
-      if (res.unplaceable.length) {
-        setError(
-          `${res.unplaceable.length} photo(s) are larger than one A4 sheet and were left out: ${res.unplaceable
-            .map((i) => i.label)
-            .join(", ")}.`,
-        );
-      }
+      window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+      setReady({ project, first: res.planSheets + 1, last: res.planSheets + res.sheets, visible: true });
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not build the PDF.");
+      if (!job.signal.aborted) setError(e instanceof Error ? e.message : "Could not build the PDF.");
     } finally {
-      setBusy(null);
+      if (exportJob.current === job) closeProof();
     }
   };
 
+  useEffect(() => {
+    if (!active || dialog) return;
+    const shortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || document.querySelector("dialog[open]")) return;
+      if (event.target instanceof HTMLElement && event.target.closest("input, textarea, select, [contenteditable]")) return;
+      if (event.key === "Escape") {
+        setDrawer(false);
+        setSwapping(null);
+        setSlotId(null);
+        setAssetId(null);
+      }
+      if (event.key.toLowerCase() === "z" && (event.metaKey || event.ctrlKey)) {
+        event.preventDefault();
+        travel(event.shiftKey ? "redo" : "undo");
+      }
+    };
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  });
+
   if (!project || !format) {
-    return <div className="empty-state">Loading your projects&hellip;</div>;
+    return <div className="empty-state" role="status">
+      {error ?? "Opening your journal…"}
+      {error && sample && <button onClick={() => onSample(false)}>Back to my journal</button>}
+    </div>;
   }
 
   const selectedSlot = template?.slots.find((s) => s.id === slotId);
   const selectedPlacement = spread?.placements.find((p) => p.slotId === slotId);
   const selectedSize = selectedPlacement ? dims.get(selectedPlacement.assetId) : undefined;
 
-  // The stage scales the spread up to a comfortable size without going silly.
-  const stageScale = Math.min(3.2, Math.max(1.4, 620 / format.page_h_mm));
+  const closeDialog = () => setDialog(null);
+  const openProjects = async () => {
+    if (!sample) {
+      try {
+        setOtherProjects((await db.loadProjects()).filter((p) => p.id !== project.id));
+      } catch {
+        setError("Couldn’t list the journals in this browser.");
+        return;
+      }
+    }
+    setDialog("project");
+  };
+  const switchProject = async (next: Project) => {
+    try {
+      if (!(await saves.flush())) { closeDialog(); return; }
+      dispatch({ kind: "reset", change: {
+        ...next, settings: { ...DEFAULT_SETTINGS, ...next.settings },
+      } });
+      setJustAddedIds(null);
+      showPage(next.spreads[0]?.id ?? null);
+      setBeforeArrange(null);
+      setOverview(false);
+      doneWithLayout();
+      setReady(null);
+      closeDialog();
+    } catch {
+      closeDialog();
+      setError("Couldn’t save your current project. Check browser storage.");
+    }
+  };
+  const openTrip = () => {
+    setDrawer(false);
+    if (assets.length) setDialog("trip");
+    else rail.current?.querySelector<HTMLInputElement>('input[type="file"]')?.click();
+  };
+  const openSample = async () => {
+    if (reading) return;
+    if (!sample) {
+      try {
+        if (!(await saves.flush())) { closeDialog(); return; }
+      } catch {
+        setError("Couldn’t save your work before opening the sample. Check your storage.");
+        closeDialog();
+        return;
+      }
+    }
+    onSample(!sample);
+  };
+
+  const switchSlots = (from: SlotRef, to: SlotRef) => {
+    const spreads = swapSlots(project.spreads, from, to);
+    if (spreads !== project.spreads) setProject({ ...project, spreads });
+    setSwapping(null);
+    showPage(to.spreadId);
+  };
+  const select = (target: SlotRef) => {
+    if (swapping) switchSlots(swapping, target);
+    else if (assetId) placeAsset(target, assetId);
+    else {
+      showPage(target.spreadId);
+      setSlotId(target.slotId);
+    }
+  };
+  const count = packed?.sheets ?? 0;
+  const notReady = items.some((item) => !sources.has(item.assetId));
+  const canPrint = !!count && !busy && !notReady && !packed?.unplaceable.length;
+  const reviewPrint = () => setDialog("proof");
+  const navigation = (
+    <nav className="studio-nav" aria-label="Journal workflow">
+      {(["arrange", "print", "cut"] as const).map((step, index) => (
+        <button
+          key={step}
+          aria-current={view === step ? "step" : undefined}
+          disabled={step !== "arrange" && !count}
+          onClick={() => navigate(step)}
+        >
+          <Icon name={["book", "paper", "cut"][index]} />
+          {["Arrange", "Print sheets", "Cut guide"][index]}
+        </button>
+      ))}
+    </nav>
+  );
+  const output = (
+    <div className="studio-output">
+      <button className="ghost" onClick={onPrinterCheck}>
+        <Icon name="printer" /> Printer check
+      </button>
+      <p className="hint">Use A4 at Actual size (100%). Measure the 100 mm rule before cutting.</p>
+      {notReady && <p role="status">Waiting for all the photos to load.</p>}
+      {!!packed?.unplaceable.length && <p className="warn">Some prints are too large for A4.</p>}
+      {sample && <p className="hint">The sample images are small and may print softly.</p>}
+      <button className="primary" disabled={!canPrint} onClick={reviewPrint}>
+        <Icon name="download" /> Generate A4 PDF
+      </button>
+    </div>
+  );
+  const inspector = view === "arrange" && spread && selectedSlot && selectedPlacement && selectedSize && (
+    <aside className="rail right studio-inspector" aria-label="Edit photo">
+      <section>
+        <div className="row">
+          <h2 className="grow">Edit photo</h2>
+          <button className="ghost" aria-label="Close photo editor" onClick={() => setSlotId(null)}>
+            <Icon name="close" />
+          </button>
+        </div>
+        <p className="studio-size">Page {project.spreads.indexOf(spread) + 1} · {selectedSlot.w_mm} × {selectedSlot.h_mm} mm</p>
+        <div className="row inspector-actions">
+          <button className="grow" onClick={() => {
+            setSwapping({ spreadId: spread.id, slotId: selectedSlot.id });
+            setSlotId(null);
+          }}>
+            <Icon name="swap" /> Swap
+          </button>
+          <button className="grow primary" onClick={() => setSlotId(null)}>Done</button>
+        </div>
+        <Inspector
+          slot={selectedSlot}
+          placement={selectedPlacement}
+          imageSize={selectedSize}
+          shape={resolveShape(selectedSlot, selectedPlacement, project.settings)}
+          onChange={changePlacement}
+          onRotate={rotatePlacement}
+          onClear={clearSlot}
+        />
+      </section>
+    </aside>
+  );
+  const projectButton = (
+    <button className="project-name ghost" onClick={() => void openProjects()} disabled={reading} aria-label="Project options">
+      <span>{project.name || "My journal"}</span>
+      {sample && <small>Sample</small>}
+      <Icon name="down" size={15} />
+    </button>
+  );
+  const layouts = (
+    <section className="studio-layouts">
+      <h2>Journal size</h2>
+      <select aria-label="Journal format" value={project.formatId} onChange={(e) => requestFormat(e.target.value)}>
+        {FORMATS.map((f) => (
+          <option key={f.id} value={f.id}>
+            {f.name} · {f.page_w_mm} × {f.page_h_mm} mm
+          </option>
+        ))}
+      </select>
+      <h2>Layout</h2>
+      {spread && (
+        <div className="seg" style={{ marginBottom: 8 }}>
+          <button
+            className={galleryMode === "add" ? "active" : ""}
+            onClick={() => {
+              setGalleryMode("add");
+              setPending(null);
+            }}
+            title="Picking a layout starts a new spread"
+          >
+            Add spread
+          </button>
+          <button
+            className={galleryMode === "change" ? "active warn" : ""}
+            onClick={() => setGalleryMode("change")}
+            title="Picking a layout re-flows the spread you are on"
+          >
+            Change spread {project.spreads.indexOf(spread) + 1}
+          </button>
+        </div>
+      )}
+
+      <LayoutGallery
+        templates={templates}
+        format={format}
+        activeId={galleryMode === "change" ? spread?.templateId : undefined}
+        mode={spread ? galleryMode : "add"}
+        onPick={(id) =>
+          spread && galleryMode === "change"
+            ? requestSpreadTemplate(id)
+            : addSpread(id)
+        }
+      />
+
+      {pending && (
+        <div className="confirm">
+          <b>
+            {pending.kind === "template"
+              ? `Change to ${pending.name}?`
+              : `Switch to ${pending.name}?`}
+          </b>
+          <p>
+            {pending.kind === "template"
+              ? `That layout has fewer slots, so ${pending.drops} photo${
+                  pending.drops === 1 ? "" : "s"
+                } would be removed from this spread.`
+              : `The closest layouts in that format are smaller, so ${
+                  pending.drops
+                } photo${pending.drops === 1 ? "" : "s"} would be removed.`}
+            {" "}
+            Adding a spread instead keeps everything.
+          </p>
+          <div className="row">
+            <button
+              className="grow danger"
+              onClick={() =>
+                pending.kind === "template"
+                  ? applySpreadTemplate(pending.templateId)
+                  : applyFormat(pending.formatId)
+              }
+            >
+              Remove {pending.drops} and change
+            </button>
+            <button className="grow" onClick={() => setPending(null)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      <p className="hint">
+        {!spread
+          ? "Pick a layout to start your first spread."
+          : galleryMode === "add"
+            ? "Picking a layout adds a new spread. Your current spread is untouched."
+            : "Picking a layout re-flows spread " +
+              (project.spreads.indexOf(spread) + 1) +
+              ". Photos with no slot to land in are removed."}
+      </p>
+
+      {spread && (
+        <button className="ghost danger" onClick={() => setDialog("delete")}>
+          <Icon name="trash" /> Delete page {project.spreads.indexOf(spread) + 1}
+        </button>
+      )}
+    </section>
+  );
 
   return (
     <>
-      <aside className="rail">
-        <section>
-          <h2>Project</h2>
-          <input
-            type="text"
-            value={project.name}
-            onChange={(e) => patchProject({ name: e.target.value })}
-            aria-label="Project name"
-          />
-          <button
-            className="ghost"
-            style={{ width: "100%", marginTop: 6 }}
-            onClick={() => {
-              const p = newProject();
-              setProject(p);
-              setSpreadId(null);
-              setSlotId(null);
-              setBeforeArrange(null);
-            }}
-          >
-            New project
-          </button>
-        </section>
-
-        <section>
-          <h2>Journal format</h2>
-          <select value={project.formatId} onChange={(e) => requestFormat(e.target.value)}>
-            {FORMATS.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.name} — {f.page_w_mm} x {f.page_h_mm} mm
-              </option>
-            ))}
-          </select>
-        </section>
-
-        <section>
-          <h2>Layout</h2>
-
-          {spread && (
-            <div className="seg" style={{ marginBottom: 8 }}>
-              <button
-                className={galleryMode === "add" ? "active" : ""}
-                onClick={() => {
-                  setGalleryMode("add");
-                  setPending(null);
+      {actionsRoot && createPortal(<>
+        <button className="ghost" aria-label="Undo" title="Undo" disabled={!history.past.length}
+          onClick={() => travel("undo")}><Icon name="undo" /></button>
+        <button className="ghost" aria-label="Redo" title="Redo" disabled={!history.future.length}
+          onClick={() => travel("redo")}><Icon name="redo" /></button>
+        <button className="primary" data-tour="journal-output"
+          disabled={view === "arrange" ? !count : !canPrint}
+          onClick={() => view === "arrange" ? navigate("print") : reviewPrint()}>
+          {view === "arrange" ? "Print preview" : "Print PDF"}
+          <Icon name={view === "arrange" ? "next" : "download"} />
+        </button>
+      </>, actionsRoot)}
+      {view === "arrange" ? (
+        <>
+          <aside className={`rail studio-rail${drawer ? " open" : ""}`} ref={rail}>
+            <div className="row">
+              {projectButton}
+              <button className="mobile-only ghost" aria-label="Close sidebar" onClick={() => setDrawer(false)}>
+                <Icon name="close" />
+              </button>
+            </div>
+            <div className="seg rail-tabs">
+              <button className={panel === "photos" ? "active" : ""} onClick={() => showPanel("photos")}>
+                <Icon name="image" /> Photos
+              </button>
+              <button className={panel === "layouts" ? "active" : ""} onClick={() => showPanel("layouts")}>
+                <Icon name="layout" /> Layouts
+              </button>
+            </div>
+            <section hidden={panel !== "photos"} className="studio-tray">
+              <h2>Your photos <span>{assets.length}</span></h2>
+              {sample && <p className="hint">Choose your own photos to start a new saved journal. Your existing journals stay in this browser.</p>}
+              <PhotoTray
+                assets={assets}
+                selectedId={assetId}
+                worstSlotMm={worstSlot}
+                addLabel={sample ? "Start with my photos" : "Add photos"}
+                onAdd={sample ? onStart : (f) => void addPhotos(f)}
+                onSelect={(id) => {
+                  setAssetId(id);
+                  setSlotId(null);
+                  setSwapping(null);
+                  if (spread) setDrawer(false);
                 }}
-                title="Picking a layout starts a new spread"
-              >
-                Add spread
+                placedCount={placedIds.size}
+                onRemove={(id) => setRemoving(assets.find((a) => a.id === id) ?? null)}
+                onClearAll={() => void clearPhotos().catch(() => setError("Couldn’t clear the tray."))}
+              />
+            </section>
+            {panel === "layouts" && layouts}
+            <div className="studio-footer">
+              {count > 0 &&
+                <button className="ghost paper-count" onClick={() => navigate("print")}>
+                  <Icon name="book" size={16} />
+                  {project.spreads.length} page{project.spreads.length === 1 ? "" : "s"} <Icon name="next" size={16} />
+                  {count} A4 sheet{count === 1 ? "" : "s"}
+                </button>}
+              <button data-tour="trip" className="arrange-trip" onClick={openTrip} disabled={reading}>
+                <Icon name="magic" /> Arrange a trip
               </button>
-              <button
-                className={galleryMode === "change" ? "active warn" : ""}
-                onClick={() => setGalleryMode("change")}
-                title="Picking a layout re-flows the spread you are on"
-              >
-                Change spread {project.spreads.indexOf(spread) + 1}
-              </button>
+              {sample ? <button className="ghost" onClick={() => void openSample()}>Back to my journal</button>
+                : <small><Icon name="lock" size={14} /> {saves.status}</small>}
             </div>
-          )}
-
-          <LayoutGallery
-            templates={templates}
-            format={format}
-            activeId={galleryMode === "change" ? spread?.templateId : undefined}
-            mode={spread ? galleryMode : "add"}
-            onPick={(id) =>
-              spread && galleryMode === "change"
-                ? requestSpreadTemplate(id)
-                : addSpread(id)
-            }
-          />
-
-          {pending && (
-            <div className="confirm">
-              <b>
-                {pending.kind === "template"
-                  ? `Change to ${pending.name}?`
-                  : `Switch to ${pending.name}?`}
-              </b>
-              <p>
-                {pending.kind === "template"
-                  ? `That layout has fewer slots, so ${pending.drops} photo${
-                      pending.drops === 1 ? "" : "s"
-                    } would be removed from this spread.`
-                  : `The closest layouts in that format are smaller, so ${
-                      pending.drops
-                    } photo${pending.drops === 1 ? "" : "s"} would be removed.`}
-                {" "}
-                Adding a spread instead keeps everything.
-              </p>
-              <div className="row">
-                <button
-                  className="grow danger"
-                  onClick={() =>
-                    pending.kind === "template"
-                      ? applySpreadTemplate(pending.templateId)
-                      : applyFormat(pending.formatId)
-                  }
-                >
-                  Remove {pending.drops} and change
-                </button>
-                <button className="grow" onClick={() => setPending(null)}>
-                  Cancel
-                </button>
+          </aside>
+          <main className="studio-stage">
+            {navigation}
+            <div className="mobile-only mobile-tools">
+              <button onClick={() => showPanel("photos")}><Icon name="image" />Photos</button>
+              <button onClick={openTrip}>Arrange a trip</button>
+              {sample && <button onClick={() => void openSample()}>Exit sample</button>}
+            </div>
+            {swapping && (
+              <div className="studio-instruction" role="status">Choose another photo or an empty slot.
+                <button onClick={() => setSwapping(null)}>Cancel</button>
               </div>
-            </div>
-          )}
-
-          <p className="hint">
-            {!spread
-              ? "Pick a layout to start your first spread."
-              : galleryMode === "add"
-                ? "Picking a layout adds a new spread. Your current spread is untouched."
-                : "Picking a layout re-flows spread " +
-                  (project.spreads.indexOf(spread) + 1) +
-                  ". Photos with no slot to land in are removed."}
-          </p>
-        </section>
-
-        <section>
-          <h2>Photos</h2>
-          <PhotoTray
-            assets={assets}
-            selectedId={assetId}
-            worstSlotMm={worstSlot}
-            onAdd={(f) => void addPhotos(f)}
-            onSelect={setAssetId}
-            placedCount={placedIds.size}
-            onRemove={(id) => void removePhoto(id)}
-            onClearAll={() => void clearPhotos()}
-          />
-        </section>
-
-        <section data-tour="trip">
-          <h2>Arrange a trip</h2>
+            )}
+            {assetId && spread &&
+              <div className="studio-instruction" role="status">Select a slot to place this photo.
+                <button onClick={() => setAssetId(null)}>Cancel</button>
+              </div>}
+            {spread && template ? (
+              <JournalBook
+                project={project}
+                format={format}
+                spreadId={spread.id}
+                slotId={slotId}
+                sources={sources}
+                items={items}
+                onSelect={select}
+                onDrop={placeAsset}
+                onSwap={switchSlots}
+                onCrop={(target, crop) => patchPlacement(target, (pl) => ({ ...pl, crop }),
+                  `crop:${target.spreadId}:${target.slotId}`)}
+                onPage={showPage}
+                onMove={(id, index) => {
+                  setProject({ ...project, spreads: reorder(project.spreads, id, index) });
+                  showPage(id);
+                }}
+                overview={overview}
+                onOverview={(open) => { setOverview(open); setSlotId(null); }}
+                sample={sample}
+                toolbar={
+                  <button onClick={() => showPanel("layouts")} aria-label="Choose a layout">
+                    <Icon name="layout" /> Layout <span className="toolbar-size">{format.name}</span>
+                  </button>
+                }
+              />
+            ) : (
+              <div className="empty-state studio-start">
+                <div className="sample-pile" aria-hidden="true">
+                  {[6, 1, 8].map((n) => <img key={n} src={`/studio/amalfi-${n}.jpg`} alt="" />)}
+                </div>
+                <h2>{assets.length ? "Let’s lay out your photos" : "Start a journal"}</h2>
+                <p>Arrange a whole collection into pages, then fit the prints together on A4 for easy cutting.</p>
+                <div className="row wrap">
+                  <button className="primary" disabled={reading} onClick={openTrip}>
+                    <Icon name={assets.length ? "magic" : "plus"} /> {assets.length ? "Arrange photos" : "Choose photos"}
+                  </button>
+                  <button onClick={() => showPanel("layouts")}><Icon name="layout" /> Pick a layout</button>
+                </div>
+                {!sample && <button className="ghost try-sample" disabled={reading} onClick={() => void openSample()}>
+                  Try the Amalfi Coast sample <Icon name="next" />
+                </button>}
+              </div>
+            )}
+          </main>
+          {inspector}
+        </>
+      ) : packed && (
+        <PrintStudio view={view} project={project} photoNames={photoNames} items={items} result={packed}
+          index={cutPosition?.project === project ? cutPosition.index : 0}
+          onMove={(index) => setCutPosition({ project, index })}
+          needsExport={needsExport}
+          sources={sources} onSettings={patchSettings} navigation={navigation} output={output}
+          onView={navigate}
+          onLocate={(item) => {
+            navigate("arrange");
+            setOverview(false);
+            setSpreadId(item.fromSpread);
+            setSlotId(item.fromSlot);
+          }}
+        />
+      )}
+      {active && dialog === "proof" && (
+        <PrintCheck items={items} sizes={dims} sheets={count} settings={project.settings}
+          busy={busy} changed={needsExport} canPrint={canPrint}
+          checked={printerChecked} onChecked={setPrinterChecked}
+          onClose={closeProof} onCheck={onPrinterCheck} onGenerate={() => void generate()} />
+      )}
+      {active && dialog === "trip" &&
+        <StudioDialog title="Arrange a trip" onClose={closeDialog}>
+          {!project.spreads.length && <label className="field">Journal size
+            <select value={project.formatId} onChange={(e) => requestFormat(e.target.value)}>
+              {FORMATS.map((f) => <option key={f.id} value={f.id}>
+                {f.name} · {f.page_w_mm} × {f.page_h_mm} mm
+              </option>)}
+            </select>
+          </label>}
           <TripArranger
             assets={assets}
+            items={items}
+            justAddedIds={justAddedIds}
             placedIds={placedIds}
             templates={templates}
             formatName={format.name}
@@ -734,269 +1164,73 @@ export function JournalApp() {
             onUndo={undoArrangement}
             canUndo={beforeArrange !== null}
           />
-        </section>
-      </aside>
-
-      <main className="stage">
-        {!spread || !template ? (
-          <div className="empty-state">
-            <h3>No spread yet</h3>
-            Pick a layout on the left. You own the geometry — every slot is a fixed
-            size in millimetres, so the PDF knows exactly how big each photo has to
-            print.
+        </StudioDialog>}
+      {active && removing && (
+        <StudioDialog title="Remove this photo?" onClose={() => setRemoving(null)}>
+          <p>{removing.name} will be removed from the tray and every page of this journal. You can’t undo this.</p>
+          <div className="row">
+            <button className="danger" onClick={() => void removePhoto(removing.id)
+              .catch(() => setError("Couldn’t remove this photo."))}>Remove photo</button>
+            <button onClick={() => setRemoving(null)}>Cancel</button>
           </div>
-        ) : (
-          <>
-            <div className="spread-wrap">
-              <SpreadView
-                spread={spread}
-                template={template}
-                format={format}
-                scale={stageScale}
-                sources={sources}
-                selectedSlotId={slotId}
-                labels={labelsForSpread}
-                shapeOf={shapeOf}
-                onSelectSlot={(id) => {
-                  setSlotId(id);
-                  if (assetId) {
-                    placeAsset(id, assetId);
-                    setAssetId(null);
-                  }
-                }}
-                onDropAsset={placeAsset}
-                onCropChange={(id, crop) => patchPlacement(id, (p) => ({ ...p, crop }))}
-              />
-              <div className="row">
-                <span className="spread-meta">
-                  Spread {project.spreads.indexOf(spread) + 1} of {project.spreads.length}
-                  {" · "}
-                  {format.name} {format.page_w_mm} x {format.page_h_mm} mm · {template.name} ·{" "}
-                  {template.slots.length} slot{template.slots.length === 1 ? "" : "s"}
-                </span>
-                <button
-                  className="ghost danger"
-                  onClick={() => removeSpread(spread.id)}
-                  title="Delete this spread"
-                >
-                  Delete spread
-                </button>
-              </div>
-            </div>
-
-            {project.spreads.length > 1 && (
-              <div className="strip">
-                {project.spreads.map((s, i) => {
-                  const t = templateById(s.templateId);
-                  const f = t ? formatById(t.formatId) : undefined;
-                  if (!t || !f) return null;
-                  return (
-                    <button
-                      key={s.id}
-                      className={`strip-item${s.id === spread.id ? " active" : ""}`}
-                      onClick={() => {
-                        setSpreadId(s.id);
-                        setSlotId(null);
-                      }}
-                    >
-                      <SpreadView
-                        spread={s}
-                        template={t}
-                        format={f}
-                        scale={0.28}
-                        sources={sources}
-                        selectedSlotId={null}
-                        labels={new Map()}
-                        shapeOf={shapeOf}
-                        onSelectSlot={() => {}}
-                        onDropAsset={() => {}}
-                        onCropChange={() => {}}
-                        interactive={false}
-                      />
-                      <span className="caption">{i + 1}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </>
-        )}
-      </main>
-
-      <aside className="rail right">
-        {selectedSlot && selectedPlacement && selectedSize ? (
-          <section>
-            <h2>
-              Slot {labelsForSpread.get(selectedSlot.id) ?? selectedSlot.id} —{" "}
-              {selectedSlot.w_mm} x {selectedSlot.h_mm} mm
-            </h2>
-            <Inspector
-              slot={selectedSlot}
-              placement={selectedPlacement}
-              imageSize={selectedSize}
-              shape={shapeOf(selectedSlot, selectedPlacement)}
-              onChange={changePlacement}
-              onRotate={rotatePlacement}
-              onClear={clearSlot}
-            />
-          </section>
-        ) : (
-          <section>
-            <h2>Slot</h2>
-            <p className="hint">
-              Select a filled slot to pan, zoom, straighten and rotate. Drag inside a
-              slot to pan; scroll to zoom.
-            </p>
-          </section>
-        )}
-
-        <section>
-          <h2>Cut settings</h2>
-          <div className="field">
-            <span>
-              <span>Gap between photos</span>
-              <span>{project.settings.gap_mm} mm</span>
-            </span>
-            <div className="seg">
-              {([0, 1, 2, 3] as const).map((g) => (
-                <button
-                  key={g}
-                  className={project.settings.gap_mm === g ? "active" : ""}
-                  onClick={() => patchSettings({ gap_mm: g })}
-                >
-                  {g}
-                </button>
-              ))}
-            </div>
-            <p className="hint">
-              0 mm is the default: one cut gives two finished edges. Add a gap if you
-              want white space or you are using scissors.
-            </p>
+        </StudioDialog>
+      )}
+      {active && dialog === "delete" && spread &&
+        <StudioDialog title="Delete this page?" onClose={closeDialog}>
+          <p>Your photos will stay in the tray. You can undo this change.</p>
+          <div className="row">
+            <button className="danger" onClick={() => removeSpread(spread.id)}>Delete page</button>
+            <button onClick={closeDialog}>Cancel</button>
           </div>
-
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={project.settings.allowRotate}
-              onChange={(e) => patchSettings({ allowRotate: e.target.checked })}
-            />
-            Rotate photos 90&deg; to pack tighter
+        </StudioDialog>}
+      {active && dialog === "project" &&
+        <StudioDialog title="Your project" onClose={closeDialog}>
+          <label>Project name
+            <input type="text" value={project.name} maxLength={60}
+              onChange={(e) => setProject({ ...project, name: e.target.value }, "name")} />
           </label>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={project.settings.cropMarks}
-              onChange={(e) => patchSettings({ cropMarks: e.target.checked })}
-            />
-            Crop marks
-          </label>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={project.settings.idLabels}
-              onChange={(e) => patchSettings({ idLabels: e.target.checked })}
-            />
-            P-ID labels
-          </label>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={project.settings.shapeGuides}
-              onChange={(e) => patchSettings({ shapeGuides: e.target.checked })}
-            />
-            Cut guides for curved shapes
-          </label>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={project.settings.cornerStyle === "rounded"}
-              onChange={(e) =>
-                patchSettings({ cornerStyle: e.target.checked ? "rounded" : "square" })
-              }
-            />
-            Rounded corners by default
-          </label>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={project.settings.bleed_mm > 0}
-              onChange={(e) => patchSettings({ bleed_mm: e.target.checked ? 0.3 : 0 })}
-            />
-            0.3 mm bleed
-          </label>
-          {project.settings.bleed_mm > 0 && (
-            <p className="hint">
-              Overprint needs its own cut per edge, so the gap widens to{" "}
-              {2 * project.settings.bleed_mm + 1} mm and you cut twice per boundary.
-              Test it on paper before trusting it.
-            </p>
-          )}
-          {labelsLandOnPhotos(project.settings) && (
-            <p className="hint warn">
-              At this gap the P-ID numbers print on the corner of each photo. Choose a
-              3 mm gap to move them off the photos, or turn P-ID labels off.
-            </p>
-          )}
-        </section>
-
-        <section data-tour="journal-output">
-          <h2>Output</h2>
-          <div className="report">
-            <div>
-              <b>{items.reduce((n, i) => n + i.copies, 0)}</b> photo
-              {items.reduce((n, i) => n + i.copies, 0) === 1 ? "" : "s"} ·{" "}
-              <b>{project.spreads.length}</b> spread
-              {project.spreads.length === 1 ? "" : "s"}
-            </div>
-            <div>
-              <b>{packed?.sheets ?? 0}</b> A4 sheet
-              {(packed?.sheets ?? 0) === 1 ? "" : "s"} ·{" "}
-              <b>{((packed?.coverage ?? 0) * 100).toFixed(1)}%</b> coverage
-            </div>
-            {packed && packed.unplaceable.length > 0 && (
-              <div className="warn">
-                {packed.unplaceable.length} photo(s) are bigger than an A4 sheet.
-              </div>
-            )}
-          </div>
-
-          <button
-            className="primary"
-            style={{ width: "100%", marginTop: 10 }}
-            disabled={items.length === 0 || busy !== null}
-            onClick={() => void generate()}
-          >
-            {busy ? "Building PDF…" : "Generate A4 PDF"}
+          <button className="primary" onClick={closeDialog}>Done</button>
+          <hr />
+          {!sample && <>
+            {otherProjects.length > 0 && <>
+              <h3>Open a saved journal</h3>
+              {otherProjects.map((p) =>
+                <button key={p.id} className="saved-journal" onClick={() => void switchProject(p)}>
+                  {p.name || "My journal"} · {p.spreads.length} {p.spreads.length === 1 ? "page" : "pages"}
+                </button>)}
+            </>}
+            <p className="hint">All your journals share the photo tray in this browser.</p>
+            <button onClick={() => void switchProject(newProject())}>New project</button>
+          </>}
+          <button onClick={() => void openSample()} disabled={reading}>
+            {sample ? "Back to my journal" : "Try the Amalfi Coast sample"}
           </button>
-
-          {busy && (
-            <>
-              <div className="progress">
-                <i style={{ width: `${(busy.done / Math.max(1, busy.total)) * 100}%` }} />
-              </div>
-              <p className="hint">{busy.label}</p>
-            </>
-          )}
-          {error && <p className="hint warn">{error}</p>}
-
-          <p className="hint">
-            Page 1 is the layout plan at actual size. Every sheet carries a 100 mm
-            calibration ruler — measure it before you cut. If it is not exactly
-            100.0 mm your printer scaled the page.
-          </p>
-        </section>
-
-        {packed && packed.sheets > 0 && (
-          <section>
-            <h2>Sheets</h2>
-            <SheetPreview
-              result={packed}
-              items={items}
-              bleed_mm={project.settings.bleed_mm}
-            />
-          </section>
-        )}
-      </aside>
+          <p className="hint">Sample edits are temporary. Your own photos go into a separate saved journal.</p>
+        </StudioDialog>}
+      {saves.conflict ? (
+        <div className="studio-status" role="alert">
+          <span>This journal changed in another tab. Keep these edits in a separate journal. {error}</span>
+          <button onClick={async () => {
+            const copy = await saves.saveCopy();
+            if (copy) {
+              setError(null);
+              dispatch({ kind: "reset", change: copy });
+              setBeforeArrange(null);
+              setReady(null);
+            }
+          }}>Save a copy</button>
+        </div>
+      ) : (reading || error || (ready?.visible && ready.project === project)) && (
+        <div className="studio-status" role="status">
+          {reading ? "Adding photos…" : error ||
+            (ready && <>PDF ready. Print {ready.first === ready.last
+              ? `page ${ready.first}` : `pages ${ready.first}–${ready.last}`} on photo paper at 100%.
+              The layout plan comes first.</>)}
+          {!reading && <button onClick={() => { setReady((r) => r && { ...r, visible: false }); setError(null); }} aria-label="Dismiss">
+            <Icon name="close" />
+          </button>}
+        </div>
+      )}
     </>
   );
 }

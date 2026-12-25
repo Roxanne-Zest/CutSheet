@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { MeasureCanvas } from "./MeasureCanvas";
+import { StickerSamples } from "./StickerSamples";
 import type { Line } from "./MeasureCanvas";
 import { loadSheet, measurementFromDeclared } from "../lib/sheetSource";
 import type { LoadedSheet } from "../lib/sheetSource";
@@ -16,6 +17,7 @@ import type { OutputMode } from "../lib/sheetSizer";
 import { generateSizerPdf } from "../lib/sizerPdf";
 import { BAND_COLOR, BAND_LABEL } from "../lib/quality";
 import { round } from "../lib/units";
+import { axisOf } from "../lib/edgeSnap";
 
 /**
  * Feature B, end to end: drop a sheet in, drag a line across one sticker, say
@@ -38,6 +40,7 @@ const download = (bytes: Uint8Array, name: string) => {
 export function SheetSizerPanel() {
   const [sheet, setSheet] = useState<LoadedSheet | null>(null);
   const [line, setLine] = useState<Line | null>(null);
+  const [pixelDraft, setPixelDraft] = useState<string | null>(null);
   const [target, setTarget] = useState("12");
   const [mode, setMode] = useState<OutputMode>("single");
   const [ruler, setRuler] = useState(true);
@@ -49,16 +52,26 @@ export function SheetSizerPanel() {
   const [error, setError] = useState<string | null>(null);
   const [over, setOver] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const openRequest = useRef(0);
 
-  const open = async (files: FileList | null) => {
-    const file = files?.[0];
-    if (!file) return;
+  const open = async (source?: File | Promise<File>) => {
+    if (!source) return;
+    const request = ++openRequest.current;
+    const sample = source instanceof Promise;
     setError(null);
     setBusy(true);
     try {
-      const loaded = await loadSheet(file);
+      const loaded = await loadSheet(await source);
+      if (request !== openRequest.current) return;
       setSheet(loaded);
-      setLine(null);
+      setLine(sample ? { a: { x: 50, y: 200 }, b: { x: 350, y: 200 } } : null);
+      setPixelDraft(null);
+      setEmbeddedDpi("");
+      if (sample) {
+        setTarget("25");
+        setSnap(true);
+        setRuler(true);
+      }
       // A new sheet is a new question; carrying "scale to fit" over from the
       // last one would silently un-true the next output.
       setMode("single");
@@ -66,17 +79,36 @@ export function SheetSizerPanel() {
       // alone — it means the feature you measured, not the sheet.
       setUseDeclared(Boolean(loaded.declared));
     } catch (e) {
-      setError(
-        e instanceof Error
-          ? `Could not open ${file.name}: ${e.message}`
-          : `Could not open ${file.name}.`,
-      );
+      if (request !== openRequest.current) return;
+      const name = sample ? "the sample sheet" : source.name;
+      setError(e instanceof Error ? `Could not open ${name}: ${e.message}` : `Could not open ${name}.`);
     } finally {
-      setBusy(false);
+      if (request === openRequest.current) setBusy(false);
     }
   };
 
-  const measured_px = line ? Math.hypot(line.b.x - line.a.x, line.b.y - line.a.y) : 0;
+  // Keep the drawn direction when typing. A keyboard-only measurement starts
+  // horizontally in the middle of the sheet. Shift the line only to keep it in bounds.
+  const axis = line ? axisOf(line.a, line.b) : { x: 1, y: 0 };
+  const maxPixels = sheet
+    ? Math.min(sheet.w_px / Math.abs(axis.x), sheet.h_px / Math.abs(axis.y))
+    : 0;
+  const distance = line ? Math.hypot(line.b.x - line.a.x, line.b.y - line.a.y) : 0;
+  const invalidPixels = pixelDraft !== null &&
+    !(Number(pixelDraft) >= 1 && Number(pixelDraft) <= maxPixels);
+  const measured_px = invalidPixels ? 0 : pixelDraft === null ? distance : Number(pixelDraft);
+  const editPixels = (value: string) => {
+    setPixelDraft(value);
+    const length = Number(value);
+    if (!sheet || !(length >= 1 && length <= maxPixels)) return;
+    const dx = axis.x * length;
+    const dy = axis.y * length;
+    const start = (at: number, delta: number, limit: number) =>
+      Math.min(limit - Math.max(0, delta), Math.max(0, -delta, at));
+    const x = start(line?.a.x ?? (sheet.w_px - dx) / 2, dx, sheet.w_px);
+    const y = start(line?.a.y ?? sheet.h_px / 2, dy, sheet.h_px);
+    setLine({ a: { x, y }, b: { x: x + dx, y: y + dy } });
+  };
   const target_mm = Number(target);
   const usingDeclared = Boolean(sheet?.declared) && useDeclared;
 
@@ -111,7 +143,7 @@ export function SheetSizerPanel() {
       : null;
 
   const generate = async () => {
-    if (!sheet || !plan || !measurement) return;
+    if (busy || !sheet || !plan || !measurement) return;
     setBusy(true);
     setError(null);
     try {
@@ -137,6 +169,14 @@ export function SheetSizerPanel() {
         {!sheet ? (
           <div
             className={`dropzone big${over ? " over" : ""}`}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                fileRef.current?.click();
+              }
+            }}
             onClick={() => fileRef.current?.click()}
             onDragOver={(e) => {
               e.preventDefault();
@@ -146,14 +186,13 @@ export function SheetSizerPanel() {
             onDrop={(e) => {
               e.preventDefault();
               setOver(false);
-              void open(e.dataTransfer.files);
+              void open(e.dataTransfer.files[0]);
             }}
           >
             <h3>Drop a sticker sheet in</h3>
             <p>
-              PNG, JPEG or PDF. A pixel sheet has no physical size of its own — measure
-              one sticker, say what it should be, and every other sticker on the sheet
-              follows.
+              Drop or choose a PNG, JPEG or PDF. Set the width of one sticker
+              to size the whole sheet for your punch.
             </p>
             <p className="hint">A PDF already carries real units, so it usually needs no measuring at all.</p>
           </div>
@@ -163,7 +202,10 @@ export function SheetSizerPanel() {
             w_px={sheet.w_px}
             h_px={sheet.h_px}
             line={line}
-            onChange={setLine}
+            onChange={(next) => {
+              setPixelDraft(null);
+              setLine(next);
+            }}
             snap={snap}
           />
         )}
@@ -172,7 +214,7 @@ export function SheetSizerPanel() {
           type="file"
           accept="image/*,application/pdf,.pdf"
           style={{ display: "none" }}
-          onChange={(e) => void open(e.target.files)}
+          onChange={(e) => void open(e.target.files?.[0])}
         />
       </main>
 
@@ -196,14 +238,19 @@ export function SheetSizerPanel() {
               </div>
               <button
                 className="ghost"
-                style={{ width: "100%", marginTop: 8 }}
+                style={{ width: "100%", marginBlock: 8 }}
                 onClick={() => fileRef.current?.click()}
               >
                 Open a different sheet
               </button>
+              <StickerSamples sheet sheetLabel="Restore sample" onTry={open} />
             </>
           ) : (
-            <p className="hint">Nothing loaded yet.</p>
+            <>
+              <StickerSamples sheet onTry={open} />
+              <p className="hint">Start with the sun already measured. Pick a punch size to see how the sheet changes.</p>
+              {error && <p className="hint warn" role="alert">{error}</p>}
+            </>
           )}
         </section>
 
@@ -232,19 +279,33 @@ export function SheetSizerPanel() {
 
               <fieldset className="plain" disabled={usingDeclared}>
                 <p className="hint">
-                  Drag across the widest part of one sticker, then type what it is supposed
-                  to be. Measure across the <b>largest</b> feature you can find — the same
-                  one-pixel slip costs half as much across a 25 mm circle as across a 12 mm
-                  one.
+                  Drag across one sticker or enter its width in pixels. Use the
+                  widest sticker you know the real size of to reduce measurement error.
                 </p>
 
                 <div className="field">
-                  <span>
-                    <span>That distance is</span>
-                    <span>
-                      {measured_px >= 1 ? `${Math.round(measured_px)} px` : "not measured"}
-                    </span>
-                  </span>
+                  <span>Distance in pixels</span>
+                  <div className="row">
+                    <input
+                      type="number"
+                      step="any"
+                      min="1"
+                      max={maxPixels}
+                      value={pixelDraft ?? (line ? round(distance, 2) : "")}
+                      onChange={(e) => editPixels(e.target.value)}
+                      aria-label="Distance in pixels"
+                      aria-invalid={invalidPixels}
+                    />
+                    <span className="unit">px</span>
+                  </div>
+                  {invalidPixels && (
+                    <p role="alert" className="hint warn">
+                      Enter 1 to {Math.floor(maxPixels)} px along this line.
+                    </p>
+                  )}
+                </div>
+                <div className="field">
+                  <span>That distance is</span>
                   <div className="row">
                     <input
                       type="number"
@@ -258,6 +319,14 @@ export function SheetSizerPanel() {
                   </div>
                 </div>
 
+                <div className="seg" role="group" aria-label="Sticker width presets">
+                  {[12, 19, 25].map((mm) => (
+                    <button key={mm} className={target_mm === mm ? "active" : ""}
+                      aria-pressed={target_mm === mm} onClick={() => setTarget(String(mm))}>
+                      {mm} mm
+                    </button>
+                  ))}
+                </div>
                 <label className="check">
                   <input
                     type="checkbox"

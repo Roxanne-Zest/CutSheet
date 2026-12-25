@@ -1,4 +1,4 @@
-import type { Placement, Slot, Template } from "../types";
+import type { Placement, PrintItem, Slot, Template } from "../types";
 import { fillCrop } from "./geometry";
 import { dedupe, DEFAULT_DEDUPE } from "./dedupe";
 import { bandFor } from "./quality";
@@ -35,9 +35,17 @@ export type TripPhoto = {
   thumb?: string;
   sharpness?: number;
   contrast?: number;
+  /** Only present for an existing placement, including a single requested print. */
+  copies?: Placement["copies"];
 };
 
 export type ArrangeOptions = {
+  /** Default to capture or file date. The other modes keep every photo. */
+  order?: "time" | "keep" | "reverse" | "name";
+  /** Journal reading order. Unplaced photos follow in tray order. */
+  orderedIds?: readonly string[];
+  /** The full print requests when re-flowing an existing journal. */
+  existing?: readonly Pick<PrintItem, "assetId" | "copies">[];
   /** Start a new spread when the calendar day changes. */
   newSpreadEachDay: boolean;
   /** Never put more than this many photos on one spread. */
@@ -66,7 +74,7 @@ export type ArrangeReport = {
   /** Photos that found no layout at all — only possible with no templates. */
   leftOver: TripPhoto[];
   /** How the order was decided, for the UI to say out loud. */
-  ordering: "capture time" | "file date" | "file name";
+  ordering: "capture time" | "file date" | "file name" | "current order" | "reverse order";
   /** Placements whose resolution falls short at the size they landed on. */
   soft: { amber: number; red: number };
   days: number;
@@ -114,8 +122,36 @@ export const naturalCompare = (a: string, b: string): number => {
  * Two cameras on one trip interleave correctly by time and not at all by name,
  * which is the whole reason the capture time is worth digging out of the file.
  */
-export const orderForTrip = (photos: TripPhoto[]): TripPhoto[] =>
-  [...photos].sort((a, b) => {
+export const orderForTrip = (
+  photos: TripPhoto[],
+  { order = "time", orderedIds = [], existing }: Pick<ArrangeOptions, "order" | "orderedIds" | "existing"> = {},
+): TripPhoto[] => {
+  const current: TripPhoto[] = [];
+  const remaining = new Map(photos.map((p) => [p.id, p]));
+  if (existing?.length) {
+    // A slot is a print request in its own right. Two placements of the
+    // same source can have different copy counts and belong on different pages.
+    const sources = new Map(remaining);
+    for (const { assetId, copies } of existing) {
+      const photo = sources.get(assetId);
+      if (!photo) continue;
+      current.push({ ...photo, copies: copies === 2 || copies === 3 || copies === 4 ? copies : 1 });
+      remaining.delete(assetId);
+    }
+  } else if (order === "keep" || order === "reverse") {
+    // An order hint alone only specifies where each unique source belongs.
+    for (const id of orderedIds) {
+      const photo = remaining.get(id);
+      if (!photo) continue;
+      current.push(photo);
+      remaining.delete(id);
+    }
+  }
+  current.push(...remaining.values());
+  if (order === "keep") return current;
+  if (order === "reverse") return current.reverse();
+  if (order === "name") return current.sort((a, b) => naturalCompare(a.name, b.name));
+  return current.sort((a, b) => {
     const at = a.takenAt;
     const bt = b.takenAt;
     if (at !== undefined && bt !== undefined && at !== bt) return at - bt;
@@ -123,6 +159,7 @@ export const orderForTrip = (photos: TripPhoto[]): TripPhoto[] =>
     if (at === undefined && bt !== undefined) return 1;
     return naturalCompare(a.name, b.name);
   });
+};
 
 const dayKey = (t: number): string => {
   const d = new Date(t);
@@ -356,7 +393,7 @@ const placementFor = (slot: Slot, photo: TripPhoto): Placement => {
     crop: { x: 0, y: 0, w: 1, h: 1 },
     rotation: 0,
     straighten_deg: 0,
-    copies: 1,
+    copies: photo.copies ?? 1,
   };
   return {
     ...base,
@@ -376,23 +413,24 @@ export const arrangeTrip = (
   templates: Template[],
   options: ArrangeOptions = DEFAULT_ARRANGE,
 ): ArrangeReport => {
-  const ordered = orderForTrip(photos);
+  const ordered = orderForTrip(photos, options);
+  const chronological = (options.order ?? "time") === "time";
   const timed = ordered.filter((p) => p.takenAt !== undefined);
-  const ordering: ArrangeReport["ordering"] =
-    timed.length === 0
-      ? "file name"
-      : timed.some((p) => p.timeSource === "exif")
-        ? "capture time"
-        : "file date";
+  let ordering: ArrangeReport["ordering"] = "file name";
+  if (options.order === "keep") ordering = "current order";
+  else if (options.order === "reverse") ordering = "reverse order";
+  else if (chronological && timed.length) {
+    ordering = timed.some((p) => p.timeSource === "exif") ? "capture time" : "file date";
+  }
 
   // Near-duplicates go before anything else: a burst of five is one photo as
   // far as the page is concerned, and it should not be the spread planner that
   // finds out. The dropped ones are reported, never deleted.
-  const sifted = options.skipDuplicates
-    ? dedupe(ordered, DEFAULT_DEDUPE)
+  const sifted = chronological && options.skipDuplicates
+    ? dedupe(ordered, DEFAULT_DEDUPE, (p) => p.copies !== undefined)
     : { kept: ordered, dropped: [] as TripPhoto[], bursts: 0, unusable: false };
 
-  const runs = options.newSpreadEachDay ? splitByDay(sifted.kept) : [sifted.kept];
+  const runs = chronological && options.newSpreadEachDay ? splitByDay(sifted.kept) : [sifted.kept];
   const spreads: ArrangedSpread[] = [];
   const leftOver: TripPhoto[] = [];
   const soft = { amber: 0, red: 0 };

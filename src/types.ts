@@ -85,6 +85,8 @@ export type Asset = {
   w_px: number;
   h_px: number;
   blob: Blob;
+  /** Import order in the shared tray. Legacy assets keep their existing order. */
+  trayOrder?: number;
   /**
    * When the photo was taken, so a trip can be put back in the order it
    * happened. Optional: photos added before this existed have no time, and a

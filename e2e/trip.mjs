@@ -10,6 +10,7 @@
  * Run with a server up:  node e2e/trip.mjs [url]
  */
 import { dismissTour, launch } from "./browser.mjs";
+import { checkArrangeFixes } from "./arrangeFixes.mjs";
 
 const URL_ = process.argv[2] ?? "http://localhost:5177/";
 
@@ -178,6 +179,7 @@ const run = async () => {
   // something else.
   await page.waitForSelector(".seg.modes button");
   await page.click('.seg.modes button:has-text("Journal")');
+  await page.getByRole("button", { name: "Layouts", exact: true }).click();
   await page.waitForSelector(".layouts button");
 
   /**
@@ -241,6 +243,7 @@ const run = async () => {
     });
   }
 
+  await page.getByRole("button", { name: "Photos", exact: true }).click();
   // Uploaded in a deliberately wrong order, so upload order proves nothing.
   const shuffled = [...files].reverse();
   await page.setInputFiles('input[type="file"]', shuffled);
@@ -370,6 +373,7 @@ const run = async () => {
   }
 
   // ---- undo
+  await page.getByRole("button", { name: "Arrange a trip", exact: true }).click();
   await arranger.locator('button:has-text("Undo arrange")').click();
   await page.waitForFunction(() => document.querySelectorAll(".strip-item").length === 0);
   const empty = await page.locator(".empty-state").count();
@@ -420,7 +424,11 @@ const run = async () => {
   if (errors.length) fail(`console errors: ${errors.join(" | ")}`);
   else pass("no console errors");
 
-  await browser.close();
+  try {
+    await checkArrangeFixes(browser, URL_);
+  } finally {
+    await browser.close();
+  }
   console.log(failures === 0 ? "\nAll trip checks passed." : `\n${failures} check(s) failed.`);
 };
 

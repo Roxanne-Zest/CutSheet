@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_CUTPATH, KEEP_BORDER, PHOTO_BORDER_MM } from "../lib/cutpath/types";
 import type { CutPathSettings, Mask, Poly } from "../lib/cutpath/types";
 import { rasterisePolys, compositeArtwork } from "../lib/cutpath/composite";
@@ -15,6 +15,7 @@ import {
 import { suggestStickerTolerance } from "../lib/cutpath/mask";
 import { MM_PER_INCH } from "../lib/units";
 import type { CutPathRequest, CutPathResponse } from "../workers/cutpath.worker";
+import { StickerSamples } from "./StickerSamples";
 
 /**
  * Cut Path Builder.
@@ -41,6 +42,7 @@ const EXPORT_DPI = 300;
 
 type Loaded = {
   name: string;
+  sample?: boolean;
   full: { data: Uint8ClampedArray; w: number; h: number };
   work: { data: Uint8ClampedArray; w: number; h: number };
   bitmap: ImageBitmap;
@@ -138,7 +140,10 @@ export function CutPathPanel() {
   const [result, setResult] = useState<CutPathResponse | null>(null);
   const [borderColour, setBorderColour] = useState("#ffffff");
   const [showMask, setShowMask] = useState(true);
+  const [showCut, setShowCut] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [over, setOver] = useState(false);
   /**
@@ -161,7 +166,7 @@ export function CutPathPanel() {
 
   const workerRef = useRef<Worker | null>(null);
   const requestId = useRef(0);
-  const timer = useRef<number | null>(null);
+  const openRequest = useRef(0);
   const fileRef = useRef<HTMLInputElement | null>(null);
   /** Has the user typed a width for this image, or is it still the default? */
   const widthTouched = useRef(false);
@@ -182,69 +187,77 @@ export function CutPathPanel() {
     };
     w.onerror = (e) => {
       setError(e.message || "The trace failed.");
+      setResult(null);
       setBusy(false);
     };
     workerRef.current = w;
     return () => w.terminate();
   }, []);
 
-  const run = useCallback(
-    (img: Loaded, settings: CutPathSettings) => {
+  // Invalidate the previous trace before paint, including the debounce window.
+  // Keep the old controls mounted so dragging a slider never loses focus.
+  useLayoutEffect(() => {
+    if (!loaded) return;
+    const id = ++requestId.current;
+    setBusy(true);
+    setError(null);
+    const timer = window.setTimeout(() => {
       const w = workerRef.current;
       if (!w) return;
-      requestId.current += 1;
-      setBusy(true);
-      const pixels = new Uint8ClampedArray(img.work.data).buffer;
+      const pixels = new Uint8ClampedArray(loaded.work.data).buffer;
       const req: CutPathRequest = {
-        id: requestId.current,
-        width: img.work.w,
-        height: img.work.h,
+        id,
+        width: loaded.work.w,
+        height: loaded.work.h,
         pixels,
-        settings,
+        settings: s,
       };
       w.postMessage(req, [pixels]);
-    },
-    [],
-  );
+    }, DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [loaded, s]);
 
-  // ---- debounced re-run on any change
-  useEffect(() => {
-    if (!loaded) return;
-    if (timer.current) window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => run(loaded, s), DEBOUNCE_MS);
-    return () => {
-      if (timer.current) window.clearTimeout(timer.current);
-    };
-  }, [loaded, s, run]);
-
-  const open = async (files: FileList | null) => {
-    const file = files?.[0];
-    if (!file) return;
+  const open = async (source?: File | Promise<File>) => {
+    if (!source || exporting) return;
+    const request = ++openRequest.current;
+    const sample = source instanceof Promise;
     setError(null);
+    setOpening(true);
     try {
-      const img = await readImage(file);
-      // Start on Auto: the pipeline looks at the image and decides whether
-      // the painted border can be kept or has to be rebuilt.
+      const img = await readImage(await source);
+      if (request !== openRequest.current) return;
       widthTouched.current = false;
-      setS((prev) => ({ ...prev, target: "auto", width_mm: DEFAULT_CUTPATH.width_mm }));
-      setLoaded(img);
+      setWidthDraft(null);
+      // Sample artwork fills 30 mm of a 40 mm image. Start with an editable
+      // border, but preserve changes when comparing the two samples.
+      if (sample) {
+        if (!loaded?.sample) setS({ ...DEFAULT_CUTPATH, width_mm: 40 });
+      } else {
+        setS((prev) => ({ ...prev, target: "auto", width_mm: DEFAULT_CUTPATH.width_mm }));
+        setShowCut(true);
+      }
+      setLoaded({ ...img, sample });
       setResult(null);
     } catch (e) {
-      setError(e instanceof Error ? `Could not open ${file.name}: ${e.message}` : "Could not open that file.");
+      if (request !== openRequest.current) return;
+      const name = sample ? "the sample sticker" : source.name;
+      setError(e instanceof Error ? `Could not open ${name}: ${e.message}` : `Could not open ${name}.`);
+    } finally {
+      if (request === openRequest.current) setOpening(false);
     }
   };
 
   // A sheet of several stickers is not 48 mm wide. Until a width is typed, a
   // sheet is sized to fill what Cricut will Print Then Cut on A4 — 183 mm by
   // 270 mm, either way up — so the first preview is already at a usable scale.
-  useEffect(() => {
-    if (!loaded || !result || widthTouched.current) return;
+  useLayoutEffect(() => {
+    if (!loaded || !result || busy || widthTouched.current) return;
     if (result.stats.stickers < 2 || s.width_mm !== DEFAULT_CUTPATH.width_mm) return;
     const aspect = loaded.work.w / loaded.work.h;
     const width = aspect >= 1 ? Math.min(265, 180 * aspect) : Math.min(180, 265 * aspect);
     widthTouched.current = true;
     setS((prev) => ({ ...prev, width_mm: Math.round(width) }));
-  }, [loaded, result, s.width_mm]);
+  }, [loaded, result, s.width_mm, busy]);
 
   const maskOf = useCallback(
     (bits: ArrayBuffer, w: number, h: number): Mask => ({
@@ -356,6 +369,7 @@ export function CutPathPanel() {
     tmp.height = canvas.height;
     tmp.getContext("2d")?.putImageData(composed, 0, 0);
     ctx.drawImage(tmp, 0, 0);
+    if (!showCut) return;
 
     // The cut path itself.
     //
@@ -390,7 +404,7 @@ export function CutPathPanel() {
     ctx.lineJoin = "round";
     strokeAll("#0b1020", 3);
     strokeAll("#39d7e8", 1.5);
-  }, [loaded, result, composite, s.width_mm, paneWidth]);
+  }, [loaded, result, composite, s.width_mm, paneWidth, showCut]);
 
   /**
    * Full-resolution artwork as a PNG, cut to an outline — the cut path unless
@@ -463,9 +477,10 @@ export function CutPathPanel() {
   const exportSvg = async () => {
     const png = await renderPng();
     if (!png) return;
-    const dataUri = await new Promise<string>((res) => {
+    const dataUri = await new Promise<string>((res, reject) => {
       const fr = new FileReader();
       fr.onload = () => res(String(fr.result));
+      fr.onerror = () => reject(fr.error);
       fr.readAsDataURL(png.blob);
     });
     const svg = toSvg({
@@ -532,6 +547,19 @@ export function CutPathPanel() {
   };
 
   const patch = (p: Partial<CutPathSettings>) => setS((prev) => ({ ...prev, ...p }));
+  const ready = !busy && !opening && !exporting && !!result?.polys.length;
+  const exportCurrent = async (generate: () => void | Promise<void>) => {
+    if (!ready) return;
+    setError(null);
+    setExporting(true);
+    try {
+      await generate();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn’t create the export. Please try again.");
+    } finally {
+      setExporting(false);
+    }
+  };
   // Only one of the two mask controls is ever doing anything: a file with real
   // transparency is thresholded on alpha, everything else is flood filled. The
   // idle one is greyed out rather than left to look broken.
@@ -558,6 +586,14 @@ export function CutPathPanel() {
         {!loaded ? (
           <div
             className={`dropzone big${over ? " over" : ""}`}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                fileRef.current?.click();
+              }
+            }}
             onClick={() => fileRef.current?.click()}
             onDragOver={(e) => {
               e.preventDefault();
@@ -567,19 +603,13 @@ export function CutPathPanel() {
             onDrop={(e) => {
               e.preventDefault();
               setOver(false);
-              void open(e.dataTransfer.files);
+              void open(e.dataTransfer.files[0]);
             }}
           >
             <h3>Drop a sticker in</h3>
             <p>
-              An AI-generated sticker arrives with its white border painted into the
-              pixels — it wobbles, it is soft, and there is no geometry behind it for a
-              plotter to follow.
-            </p>
-            <p>
-              So this does not try to clean that edge. It finds the artwork proper,
-              throws the fake border away, and builds a fresh one with a real vector cut
-              path.
+              Drop or choose an image. Keep a clean edge or rebuild a wobbly
+              border, then preview the cut line before you export.
             </p>
           </div>
         ) : (
@@ -591,8 +621,9 @@ export function CutPathPanel() {
               </figcaption>
             </figure>
             <figure>
-              <canvas ref={resultRef} />
-              <figcaption>Result · cyan is the cut path</figcaption>
+              <canvas ref={resultRef} style={{ opacity: busy || opening || !result ? 0.35 : 1 }} />
+              <figcaption>{busy || opening ? "Updating preview…" : !result ? "No preview" :
+                showCut ? "Result · cyan is the cut path" : "Result · cut line hidden"}</figcaption>
             </figure>
           </div>
         )}
@@ -601,11 +632,11 @@ export function CutPathPanel() {
           type="file"
           accept="image/*"
           style={{ display: "none" }}
-          onChange={(e) => void open(e.target.files)}
+          onChange={(e) => void open(e.target.files?.[0])}
         />
         {loaded && (
-          <p className="readout">
-            {result
+          <p className="readout" role="status">
+            {opening ? "Opening artwork · working…" : busy ? "Tracing…" : result
               ? `${result.stats.stickers} sticker${result.stats.stickers === 1 ? "" : "s"} found · ${result.stats.nodes} nodes · ${result.stats.w_mm.toFixed(1)} × ${result.stats.h_mm.toFixed(1)} mm${
                   // The gap against what the border needs. Shown as a pair
                   // because neither number means anything alone, and together
@@ -613,15 +644,16 @@ export function CutPathPanel() {
                   Number.isFinite(result.stats.gap_mm)
                     ? ` · cuts ${result.stats.gap_mm.toFixed(1)} mm apart`
                     : ""
-                }${busy ? " · working…" : ` · ${result.ms} ms`}`
-              : "Tracing…"}
+                } · ${result.ms} ms`
+              : "Couldn’t trace the artwork."}
           </p>
         )}
       </main>
 
-      <aside className="rail right">
+      <aside className="rail right" inert={exporting}>
         <section data-tour="cutpath-artwork">
           <h2>Artwork</h2>
+          {(!loaded || loaded.sample) && <StickerSamples onTry={open} />}
           {loaded ? (
             <>
               <div className="report">
@@ -642,17 +674,20 @@ export function CutPathPanel() {
               </button>
             </>
           ) : (
-            <p className="hint">Nothing loaded yet.</p>
+            <>
+              <p className="hint">Try a border on a sample sticker. Switch designs to compare the same settings.</p>
+              {error && <p className="hint warn" role="alert">{error}</p>}
+            </>
           )}
         </section>
 
         {loaded && (
           <>
             <section data-tour="cutpath-width">
-              <h2>Finished size</h2>
+              <h2>Image size</h2>
               <div className="field">
                 <span>
-                  <span>Width</span>
+                  <span>Whole image width</span>
                   <span>mm</span>
                 </span>
                 <input
@@ -673,13 +708,17 @@ export function CutPathPanel() {
                     }
                   }}
                   onBlur={() => setWidthDraft(null)}
-                  aria-label="Finished width in millimetres"
+                  aria-label="Whole image width in millimetres"
                 />
               </div>
               <p className="hint">
-                Set, not inferred. Everything downstream — the border, the blade radius,
-                the exported document — is exact in millimetres because of this number.
+                Enter the width of the whole image, including any blank space.
+                The readout under the preview shows the size of the cut.
               </p>
+              <label className="check">
+                <input type="checkbox" checked={showCut} onChange={(e) => setShowCut(e.target.checked)} />
+                Show cut line in preview
+              </label>
             </section>
 
             <section>
@@ -870,6 +909,14 @@ export function CutPathPanel() {
                 onChange={(v) => patch({ ...pinned(), border_mm: v })}
                 hint="+2 mm is the classic white sticker border. 0 cuts on the artwork edge."
               />
+              <div className="seg" role="group" aria-label="Border width presets">
+                {[0, 1, 2, 3].map((mm) => (
+                  <button key={mm} className={shownBorder === mm ? "active" : ""}
+                    aria-pressed={shownBorder === mm} onClick={() => patch({ ...pinned(), border_mm: mm })}>
+                    {mm} mm
+                  </button>
+                ))}
+              </div>
               <button
                 className="ghost"
                 style={{ width: "100%" }}
@@ -906,41 +953,67 @@ export function CutPathPanel() {
                   <span>Border colour</span>
                   <span>{borderColour}</span>
                 </span>
-                <input
-                  type="color"
-                  value={borderColour}
-                  onChange={(e) => setBorderColour(e.target.value)}
-                  aria-label="Border colour"
-                />
+                <div className="row wrap">
+                  {Object.entries({
+                    White: "#ffffff", Pink: "#ffbdcb", Yellow: "#ffe16e", Blue: "#a7d9f5", Green: "#bde7ca",
+                  }).map(([name, colour]) => (
+                    <button key={name} aria-label={name + " border"} aria-pressed={borderColour === colour}
+                      title={name} onClick={() => setBorderColour(colour)}
+                      style={{ background: colour, borderRadius: "50%", width: 32, height: 32, padding: 0 }}>
+                      {borderColour === colour && "✓"}
+                    </button>
+                  ))}
+                  <input
+                    type="color"
+                    value={borderColour}
+                    onChange={(e) => setBorderColour(e.target.value)}
+                    aria-label="Border colour"
+                  />
+                </div>
+                {shownBorder <= 0 && (
+                  <div>
+                    <p className="hint">Colour needs a positive border width. Adding 1 mm around the
+                      artwork adds about 2 mm to each dimension. Check the new size under the preview.</p>
+                    <button onClick={() => patch({
+                      ...pinned(), target: "artwork", borderAuto: false, border_mm: 1,
+                    })}>Add a 1 mm border</button>
+                  </div>
+                )}
               </div>
             </section>
 
             <section data-tour="cutpath-export">
               <h2>Export</h2>
-              <button className="primary" style={{ width: "100%" }} onClick={() => void exportPng()}>
+              {!ready && <p className="hint" role="status">
+                {exporting ? "Preparing files…" : opening || busy
+                  ? "Exports will be available when the preview is ready."
+                  : "Adjust the trace until a cut path is visible."}
+              </p>}
+              <button className="primary" disabled={!ready} style={{ width: "100%" }} onClick={() => void exportCurrent(exportPng)}>
                 PNG for Cricut Print Then Cut
               </button>
-              <button style={{ width: "100%", marginTop: 6 }} onClick={exportCricutSvg}>
+              <button disabled={!ready} style={{ width: "100%", marginTop: 6 }} onClick={() => void exportCurrent(exportCricutSvg)}>
                 SVG cut lines for Cricut
               </button>
               <button
                 style={{ width: "100%", marginTop: 6 }}
-                disabled={!cricut}
-                onClick={() => void exportCricut()}
+                disabled={!ready || !cricut}
+                onClick={() => void exportCurrent(exportCricut)}
               >
                 Cricut — print image + cut line
               </button>
               <div className="row" style={{ marginTop: 6 }}>
-                <button className="grow" onClick={() => void exportSvg()}>
+                <button className="grow" disabled={!ready} onClick={() => void exportCurrent(exportSvg)}>
                   SVG artwork + cut
                 </button>
-                <button className="grow" onClick={() => void exportPdf(false)}>
+                <button className="grow" disabled={!ready} onClick={() => void exportCurrent(() => exportPdf(false))}>
                   PDF trim guide
                 </button>
               </div>
               <button
                 style={{ width: "100%", marginTop: 6 }}
-                onClick={() => void exportPdf(true)}
+                disabled={!ready}
+                onClick={() => void exportCurrent(() => exportPdf(true))}
               >
                 PDF with Silhouette marks
               </button>

@@ -102,7 +102,7 @@ export const TOUR: TourStep[] = [
     mode: "journal",
     title: "A trip, arranged",
     body: "Drop a folder of holiday photos into the tray and this puts them in the order they were taken — read from the photos themselves, so two cameras interleave properly — breaks the spreads where the days break, picks a layout to suit each one, and lays out one photo per burst instead of all five attempts. What comes out is ordinary spreads you can then re-crop and re-flow.",
-    anchor: ['[data-tour="trip"]'],
+    anchor: ['[data-tour="trip"]', '[data-tour="modes"]'],
     // The journal's photo tray and arranger are in the left rail, unlike every
     // other panel's controls, so this card sits to its right.
     prefer: "right",
@@ -111,7 +111,7 @@ export const TOUR: TourStep[] = [
     id: "journal-output",
     mode: "journal",
     title: "One PDF, printed at 100%",
-    body: "Page one is the layout plan at actual size; after it come the A4 sheets your photos are packed onto, ready for a guillotine. Every sheet carries that same 100 mm rule. Measure it before you cut — it is the last chance to catch a printer that scaled the page, and it costs you one ruler and no paper.",
+    body: "Open Print sheets to choose shared cuts or a gap for scissors. The PDF starts with your layout plan. Print the photo pages at 100%, check the 100 mm rule, then follow Cut guide one strip at a time.",
     anchor: ['[data-tour="journal-output"]'],
     prefer: "left",
   },
