@@ -9,15 +9,15 @@ import type { Asset, Project } from "../types";
 
 type StoredAsset = Omit<Asset, "blob"> & { blob: Blob };
 
-interface CutSheetDB extends DBSchema {
+interface AppDB extends DBSchema {
   projects: { key: string; value: Project };
   assets: { key: string; value: StoredAsset };
 }
 
-let dbPromise: Promise<IDBPDatabase<CutSheetDB>> | null = null;
+let dbPromise: Promise<IDBPDatabase<AppDB>> | null = null;
 
-const db = (): Promise<IDBPDatabase<CutSheetDB>> => {
-  dbPromise ??= openDB<CutSheetDB>("cutsheet", 1, {
+const db = (): Promise<IDBPDatabase<AppDB>> => {
+  dbPromise ??= openDB<AppDB>("cutsheet", 1, {
     upgrade(database) {
       if (!database.objectStoreNames.contains("projects")) {
         database.createObjectStore("projects", { keyPath: "id" });

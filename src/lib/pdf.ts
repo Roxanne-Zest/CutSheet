@@ -2,6 +2,7 @@ import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import type { PDFFont, PDFImage } from "pdf-lib";
 import type { PrintItem, Project, SheetPlacement, Slot } from "../types";
 import { formatById, templateById } from "../data/templates";
+import { APP_NAME } from "./app";
 import { A4, mmToPt } from "./units";
 import { contentArea, defaultPackOptions, pack, toPackUnits } from "./packer";
 import type { PackOptions, PackResult } from "./packer";
@@ -214,8 +215,8 @@ export const generatePdf = async (o: GenerateOptions): Promise<GenerateResult> =
   const area = contentArea(options);
 
   const pdf = await PDFDocument.create();
-  pdf.setTitle(`${project.name} — Cut Sheet`);
-  pdf.setProducer("Cut Sheet");
+  pdf.setTitle(`${project.name} — ${APP_NAME}`);
+  pdf.setProducer(APP_NAME);
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
 
@@ -292,7 +293,7 @@ export const generatePdf = async (o: GenerateOptions): Promise<GenerateResult> =
     const page = pdf.addPage([mmToPt(A4.w_mm), mmToPt(A4.h_mm)]);
     const d = makeDraw(page, A4.h_mm);
 
-    d.text(project.name || "Cut Sheet", PLAN_MARGIN_MM, 14, bold, 13);
+    d.text(project.name || APP_NAME, PLAN_MARGIN_MM, 14, bold, 13);
     d.text(
       `Layout plan — where each photo goes. Shown at actual size.${
         planSheets > 1 ? `  Plan page ${s} of ${planSheets}` : ""
@@ -462,7 +463,7 @@ export const generatePdf = async (o: GenerateOptions): Promise<GenerateResult> =
     const sheetCoverage = ((usedArea / (area.w * area.h)) * 100).toFixed(1);
 
     drawFooterRule(d, font, bold, [
-      `${project.name || "Cut Sheet"} — sheet ${sheet} of ${result.sheets}`,
+      `${project.name || APP_NAME} — sheet ${sheet} of ${result.sheets}`,
       `${sheetItems} photo${sheetItems === 1 ? "" : "s"} on this sheet · ${sheetCoverage}% coverage`,
       `Gap ${gap} mm · rotation ${allowRotate ? "on" : "off"} · ${photos} photos total`,
     ]);

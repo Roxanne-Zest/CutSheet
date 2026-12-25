@@ -1,3 +1,4 @@
+import { APP_NAME } from "./app";
 import type { AppMode } from "./modes";
 
 /**
@@ -44,7 +45,7 @@ export const TOUR: TourStep[] = [
     id: "promise",
     mode: "card",
     title: "Millimetres, all the way through",
-    body: "You say a photo is 54 mm wide and it comes out of the printer 54 mm wide. Everything in CutSheet is a size you set — nothing is guessed, scaled to fit or rounded to a pixel. There is exactly one thing that can break that, and it is not the app.",
+    body: `You say a photo is 54 mm wide and it comes out of the printer 54 mm wide. Everything in ${APP_NAME} is a size you set — nothing is guessed, scaled to fit or rounded to a pixel. There is exactly one thing that can break that, and it is not the app.`,
     anchor: ['[data-tour="title"]'],
     prefer: "below",
   },

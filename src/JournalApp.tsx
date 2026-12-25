@@ -32,6 +32,7 @@ import { SIG_SIZE, signatureOf } from "./lib/dedupe";
 import type { ArrangeReport } from "./lib/autoLayout";
 import type { Source } from "./lib/raster";
 import * as db from "./lib/db";
+import { APP_SLUG } from "./lib/app";
 import { uid } from "./lib/id";
 import { PhotoTray } from "./components/PhotoTray";
 import { LayoutGallery } from "./components/LayoutGallery";
@@ -558,7 +559,7 @@ export function JournalApp() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `${(project.name || "cut-sheet").replace(/[^\w-]+/g, "-")}.pdf`;
+      a.download = `${(project.name || APP_SLUG).replace(/[^\w-]+/g, "-")}.pdf`;
       a.click();
       URL.revokeObjectURL(url);
       if (res.unplaceable.length) {

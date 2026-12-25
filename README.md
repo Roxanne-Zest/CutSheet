@@ -137,14 +137,26 @@ puts that disc on paper at the millimetre size it was told to.
 
 ```bash
 npm test                 # unit + PDF tests
-npm run dev &            # then, against a real browser:
+npm run build && npm run preview -- --port 5177 &   # then, against a real browser:
 npm run e2e              # journal: drives the UI, generates a PDF, measures it
 npm run e2e:scale        # reference card + sheet sizer, same treatment
 npm run e2e:cutpath      # cut path builder, against a wobbly-bordered sticker
 npm run e2e:trip         # arranging a trip: real JPEGs with real EXIF, in the wrong order
 npm run e2e:tour         # the guided tour: every step spotlights a control that exists
+npm run e2e:licences     # the licences page: notices present, focus returned on close
 npm run e2e:render       # renders the PDF pages to e2e-out/*.png to look at
 ```
+
+CI runs lint, the unit tests, the build and every script above on each pull
+request.
+
+## Changing the name or a dependency
+
+- **Name:** change `APP_NAME` in `src/lib/app.ts`, then the name in
+  `package.json` and `package-lock.json`. A test fails if they disagree, or if the name is written anywhere else. Leave
+  the `cutsheet` storage keys alone: saved work lives under them.
+- **Dependency:** run `npm run licences`, which rebuilds the in-app licence
+  list. A test fails if the list is out of date.
 
 ## How it fits together
 

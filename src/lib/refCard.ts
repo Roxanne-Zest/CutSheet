@@ -1,4 +1,5 @@
 import { PDFDocument, StandardFonts } from "pdf-lib";
+import { APP_NAME } from "./app";
 import { A4, MM_PER_INCH, mmToPt, round } from "./units";
 import { inchLabel } from "./imperial";
 import {
@@ -283,8 +284,8 @@ export const generateReferenceCard = async (
   const plan = buildRefCardPlan(o);
 
   const pdf = await PDFDocument.create();
-  pdf.setTitle("Cut Sheet — scale reference card");
-  pdf.setProducer("Cut Sheet");
+  pdf.setTitle(`${APP_NAME} — scale reference card`);
+  pdf.setProducer(APP_NAME);
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
 
@@ -360,7 +361,7 @@ export const generateReferenceCard = async (
   );
   d.text(RULER_CHECK, MARGIN_MM, RULER_Y_MM + 16, font, 6, MUTED);
   d.text(
-    `1 inch = ${MM_PER_INCH} mm exactly. Cut Sheet — scale reference card.`,
+    `1 inch = ${MM_PER_INCH} mm exactly. ${APP_NAME} — scale reference card.`,
     MARGIN_MM,
     RULER_Y_MM + 20,
     font,

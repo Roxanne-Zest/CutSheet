@@ -96,7 +96,7 @@ label { display: block; }
 .topbar .spacer { flex: 1; }
 .topbar input[type="text"] { width: 200px; }
 .seg.modes { flex: 0 0 auto; gap: 4px; }
-.seg.modes button { padding: 5px 12px; }
+.seg.modes button { padding: 5px 12px; white-space: nowrap; }
 
 .rail {
   border-right: 1px solid var(--line);
@@ -672,3 +672,22 @@ input[type="color"] {
 @media (prefers-reduced-motion: reduce) {
   .tour-veil { transition: none; }
 }
+
+/* ---------- licences ---------- */
+
+.licences {
+  width: min(720px, calc(100vw - 32px));
+  max-height: 80vh;
+  padding: 16px;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.licences::backdrop { background: rgb(0 0 0 / 0.6); }
+.licences header { display: flex; align-items: center; justify-content: space-between; }
+.licences h2 { margin: 0; font-size: 15px; }
+.licences details { border-top: 1px solid var(--line); padding: 8px 0; }
+.licences summary { cursor: pointer; }
+.licences summary span { color: var(--muted); }
+.licences pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }

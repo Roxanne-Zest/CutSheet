@@ -9,6 +9,7 @@ import {
   pushGraphicsState,
 } from "pdf-lib";
 import type { PDFEmbeddedPage, PDFFont, PDFImage } from "pdf-lib";
+import { APP_NAME } from "./app";
 import { A4, mmToPt, round } from "./units";
 import {
   ALARM,
@@ -170,8 +171,8 @@ const drawFooter = (
 export const generateSizerPdf = async (o: SizerPdfOptions): Promise<Uint8Array> => {
   const { plan } = o;
   const pdf = await PDFDocument.create();
-  pdf.setTitle(`${o.name || "Sheet"} — Cut Sheet sizer`);
-  pdf.setProducer("Cut Sheet");
+  pdf.setTitle(`${o.name || "Sheet"} — ${APP_NAME} sizer`);
+  pdf.setProducer(APP_NAME);
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
 
