@@ -34,7 +34,7 @@ export async function checkStudio(page, out) {
       nodes.map((canvas) => canvas.toDataURL()));
   };
   await click("Arrange a trip");
-  await click("All photos");
+  await click("Entire photo collection (12)");
   await page.getByLabel("Photo order").selectOption("reverse");
   await page.getByText("Harbour lights", { exact: true }).waitFor();
   await page.getByLabel("Photo order").selectOption("keep");

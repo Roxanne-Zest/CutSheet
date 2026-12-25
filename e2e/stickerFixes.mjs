@@ -47,11 +47,28 @@ export async function checkStickerFixes(browser, url) {
     await pixels.fill("1201");
     assert.equal(await pixels.getAttribute("aria-invalid"), "true");
     assert.ok(!(await button("Download PDF at true size").isVisible()));
+    await pixels.fill("1200");
+    for (const [end, key] of [["B", "ArrowRight"], ["A", "ArrowLeft"]]) {
+      await button(`Select endpoint ${end}`).press("Enter");
+      await page.keyboard.press(key);
+      await page.keyboard.press("Shift+" + key);
+      assert.equal(await pixels.inputValue(), "1200");
+    }
     await button("12 mm").click();
     await button("Restore sample").click();
     await page.getByText("measured 300 px → 25 mm").waitFor();
     assert.equal(await pixels.inputValue(), "300");
     console.log("ok    keyboard endpoints, pixel distance and sample reset");
+
+    await page.getByLabel("Real size of the measured feature, in millimetres").fill("60");
+    await button("Download cropped centre").waitFor();
+    assert.ok(await page.getByText(/Only the centre will print/).isVisible());
+    await button("Scale to fit").click();
+    await page.getByText("Sticker prints at 48.5 mm instead of 60 mm").waitFor();
+    await page.getByText("Sheet prints at 194 x 258.7 mm").waitFor();
+    assert.ok(await button("Download scaled PDF").isVisible());
+    assert.ok(!(await button("Download PDF at true size").isVisible()));
+    console.log("ok    endpoints stop at both edges, scaled readout and download agree");
 
     await button("Cut path").click();
     await button("Try sun").click();

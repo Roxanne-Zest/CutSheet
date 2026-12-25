@@ -29,9 +29,13 @@ Print at 100% → guillotine
 ### Using the journal
 
 1. **Arrange** your photos by date, file name, current order or reverse order.
-   **Just added** selects your last import. **All unplaced** includes unused
-   photos from other journals. Rearranging all photos keeps the number of
-   prints you requested, including repeated photos and copies.
+   **Just added** appends unused photos from your latest import to the existing
+   pages. That batch stays with this journal through Undo and reload.
+   **This journal only** rearranges photos already on these pages.
+   **Entire photo collection** includes the shared tray, even photos used in
+   other journals. You have to select this option yourself. The other journals
+   stay intact. Rearranging keeps requested copies, individual rotations,
+   straightening and cut shapes. Crops are fitted to the new slots.
    Choose a journal size and a limit of one to eight photos per page. Open
    **All pages** to drag pages into order or use the arrow buttons. Drag a
    photo between slots or select **Swap** and pick another slot. Undo and
@@ -40,12 +44,16 @@ Print at 100% → guillotine
    shared cuts or **Scissors** for 3 mm gaps. If a different setting saves a
    sheet, the preview offers the change. **Before you print** shows the paper
    count and flags low resolution, labels on photos and missing cut marks.
+   New journals start with photo numbers off. If you enable them with less
+   than 3 mm between photos, check the warning before printing.
    The PDF starts with the layout plan. Use the page numbers shown for photo
    paper and print at 100% / Actual size.
 3. **Cut guide** highlights each horizontal cut, then each strip in order.
    Select a print to see **Where it goes**, then **Back to sheet** to resume
-   the same step. If you change settings after exporting, download the new PDF
-   before following the updated guide. The pink highlights stay on screen.
+   the same step. **Show cut guide** takes you there after download.
+   The journal remembers the last exported layout, even after reloading.
+   If you change what will print, download the new PDF before following
+   the updated guide. The pink highlights stay on screen.
    Check the 100 mm rule on the print before you cut.
 
 Open **Project options** to switch saved journals or try the Amalfi Coast
@@ -53,10 +61,23 @@ sample. Sample edits are temporary. **Start with my photos** opens a new
 saved journal when you select your own photos. Your journals share a local
 photo tray. Clearing the tray keeps photos used in other journals. If another
 tab has saved newer edits, choose **Save a copy** to keep both versions.
+The app refreshes the tray when switching journals. Add one batch at a time.
+While a save is pending, this tab keeps a temporary copy of the journal
+settings and layout for reload recovery. Photos stay in IndexedDB. Wait for
+**Saved in this browser** before closing the tab. If a photo was deleted
+elsewhere and can no longer be recovered, the app asks before leaving a
+slot empty in a separate copy.
 
 The starter artwork is generated for the app. The bundled fonts and their
 licences live in `public/fonts`. The two sticker tools also have samples
 you can open without choosing a file.
+
+In **Sheet sizer**, use **Tile** to keep the measured size of an oversized
+sheet. **Scale to fit** shows the smaller print size before download.
+**One sheet** warns if the edges will be cropped. Landscape PDF artwork
+turns with its frame. In **Cut path**, enter the width of the whole source
+image. A new border can extend outside that image. Check the finished
+dimensions in the preview.
 
 ### Arranging a trip
 
@@ -179,13 +200,13 @@ npm run e2e:licences     # the licences page: notices present, focus returned on
 npm run e2e:render       # renders the PDF pages to e2e-out/*.png to look at
 ```
 
-The journal tests also exercise concurrent saves, sample isolation, undo and
-redo, paper savings, PDF checks and cutting progress. The trip tests cover
-copies and the latest import. The scale tests check keyboard measurement
-and ensure new border settings invalidate earlier cut paths immediately.
-CI runs lint, the unit tests, the build and every script above on each pull
-request. `npm test` runs at most two test files in parallel so the CPU-heavy
-border measurements can complete within their usual five-second timeout.
+The journal tests exercise concurrent saves, rapid reloads, journal switching,
+sample isolation, undo and redo, paper savings, PDF checks and cutting progress.
+Trip tests cover all three photo choices and repeated placements. Scale tests
+render the downloaded PDF to check both ends of a landscape sheet and measure
+the visible colour in exported stickers. CI runs lint, the unit tests, the
+build and every script above on each pull request. Unit tests run one file
+at a time to reduce CPU contention during border measurements.
 
 ## Changing the name or a dependency
 

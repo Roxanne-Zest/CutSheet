@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import type { PrintItem, OutputSettings } from "../types";
 import { orientedSize } from "../lib/geometry";
-import { effectiveGap } from "../lib/printItems";
+import { labelsLandOnPhotos } from "../lib/printItems";
 import { assessCrop, AMBER_DPI } from "../lib/quality";
 import { StudioDialog } from "./StudioDialog";
 import { Icon } from "./Icon";
@@ -33,7 +33,7 @@ export function PrintCheck({ items, sizes, sheets, settings, busy, changed, canP
     return count + (quality.band === "red" ? item.copies : 0);
   }, 0), [items, sizes]);
   const prints = items.reduce((n, item) => n + item.copies, 0);
-  const onPhoto = settings.idLabels && effectiveGap(settings.gap_mm, settings.bleed_mm) < 2.5;
+  const onPhoto = labelsLandOnPhotos(settings);
   return (
     <StudioDialog title={busy ? "Preparing your PDF" : "Before you print"} onClose={onClose}>
       {busy ? (

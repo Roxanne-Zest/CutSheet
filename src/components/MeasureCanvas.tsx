@@ -41,6 +41,11 @@ export function MeasureCanvas({
   onChange: (line: Line) => void;
   snap?: boolean;
 }) {
+  // Pointer moves, keyboard nudges and edge snapping share the same limits.
+  const withinSheet = (p: Pt): Pt => ({
+    x: Math.min(w_px, Math.max(0, p.x)),
+    y: Math.min(h_px, Math.max(0, p.y)),
+  });
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const loupeRef = useRef<HTMLCanvasElement | null>(null);
@@ -234,7 +239,7 @@ export function MeasureCanvas({
     const axis = axisOf(l.a, l.b);
     const sa = snapEndpoint(sample, l.a, axis);
     const sb = snapEndpoint(sample, l.b, axis);
-    const adjusted = { a: sa.point, b: sb.point };
+    const adjusted = { a: withinSheet(sa.point), b: withinSheet(sb.point) };
     setSnapped({ line: adjusted, moved: sa.moved_px + sb.moved_px });
     return adjusted;
   };
@@ -244,7 +249,7 @@ export function MeasureCanvas({
     const r = canvasRef.current?.getBoundingClientRect();
     if (!r) return;
     const screen = { x: e.clientX - r.left, y: e.clientY - r.top };
-    const img = toImage(e.clientX, e.clientY);
+    const img = withinSheet(toImage(e.clientX, e.clientY));
 
     if (line && near(line.a, screen)) {
       dragRef.current = { kind: "endpoint", end: "a" };
@@ -277,7 +282,7 @@ export function MeasureCanvas({
     const r = canvasRef.current?.getBoundingClientRect();
     if (!r) return;
     const screen = { x: e.clientX - r.left, y: e.clientY - r.top };
-    const img = toImage(e.clientX, e.clientY);
+    const img = withinSheet(toImage(e.clientX, e.clientY));
 
     if (drag.kind === "pan") {
       setView({
@@ -338,7 +343,7 @@ export function MeasureCanvas({
     e.preventDefault();
     setSnapped(null);
     const end = selected === "a" ? line.a : line.b;
-    const moved = { x: end.x + d.x, y: end.y + d.y };
+    const moved = withinSheet({ x: end.x + d.x, y: end.y + d.y });
     onChange(selected === "a" ? { a: moved, b: line.b } : { a: line.a, b: moved });
   };
 

@@ -374,7 +374,12 @@ const run = async () => {
 
   // ---- undo
   await page.getByRole("button", { name: "Arrange a trip", exact: true }).click();
+  const chosen = () => arranger.locator('[aria-label="Photos to arrange"] [aria-pressed="true"]').innerText();
+  if (await chosen() === "This journal only (9)") pass("the two burst leftovers do not take over the next arrangement");
+  else fail("reopening should select the nine placed photos");
   await arranger.locator('button:has-text("Undo arrange")').click();
+  if (await chosen() === "Just added (11)") pass("undo restores the full import in the open arranger");
+  else fail("the original batch should be ready for arranging after undo");
   await page.waitForFunction(() => document.querySelectorAll(".strip-item").length === 0);
   const empty = await page.locator(".empty-state").count();
   if (empty > 0) pass("undo puts the project back to no spreads at all");

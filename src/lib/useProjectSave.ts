@@ -8,6 +8,7 @@ type Session = {
   saved: Project | null;
   revision: number;
   blocked: boolean;
+  writing: boolean;
   tail: Promise<void>;
 };
 
@@ -39,12 +40,15 @@ export function useProjectSave(
       // Re-read the latest snapshot after any previous write finishes.
       const snapshot = tab.latest;
       if (!remove && snapshot === tab.saved) return new Set<string>();
+      tab.writing = true;
       try {
         const result = await db.saveProject(snapshot, tab.revision, { remove });
         if (tab !== session.current) return null;
         if (result.revision !== tab.revision) {
           tab.revision = result.revision;
           tab.saved = snapshot;
+          if (tab.latest === snapshot) db.discardCheckpoint();
+          else db.checkpoint(tab.latest, tab.revision);
         }
         setStatus(tab.saved === tab.latest ? SAVED : SAVING);
         return result.retained;
@@ -58,6 +62,8 @@ export function useProjectSave(
           setError("Couldn’t save this journal. Check available browser storage before closing.");
         }
         return null;
+      } finally {
+        tab.writing = false;
       }
     });
     tab.tail = task.then(() => {});
@@ -69,7 +75,8 @@ export function useProjectSave(
     if (session.current?.latest.id !== project.id) {
       session.current = {
         latest: project,
-        saved: project.updatedAt ? project : null,
+        saved: project.updatedAt && db.pendingJournal()?.id !== project.id ? project : null,
+        writing: false,
         revision: project.updatedAt,
         blocked: false,
         tail: Promise.resolve(),
@@ -79,16 +86,34 @@ export function useProjectSave(
     }
     const tab = session.current;
     tab.latest = project;
-    if (tab.blocked) return;
-    setStatus(tab.saved === project ? SAVED : SAVING);
-    const save = () => { void write(); };
-    // Existing journals start clean. A new one needs its first revision
-    // before another tab can open it, even if no edits have been made yet.
-    if (!tab.revision) save();
-    const timer = tab.revision && tab.saved !== project ? window.setTimeout(save, 400) : undefined;
+    // Undo can restore tab.saved while a different snapshot is in flight.
+    // Keep that undo pending until the earlier write has finished.
+    const dirty = tab.saved !== project || tab.writing;
+    if (!dirty) {
+      db.discardCheckpoint();
+      if (!tab.blocked) setStatus(SAVED);
+      return;
+    }
+    const backedUp = db.checkpoint(project, tab.revision);
+    if (!tab.blocked) setStatus(SAVING);
+    const save = () => { if (!tab.blocked) void write(); };
+    const onHidden = () => { if (document.visibilityState === "hidden") save(); };
+    const guard = (event: BeforeUnloadEvent) => {
+      if (tab.latest === tab.saved && !tab.writing) return;
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    // First saves, recovered drafts and browsers without session storage
+    // start the IndexedDB write immediately. Only debounce ordinary edits.
+    if (!tab.saved || !backedUp) save();
+    const timer = tab.saved && backedUp ? window.setTimeout(save, 400) : undefined;
+    if (!backedUp) window.addEventListener("beforeunload", guard);
+    document.addEventListener("visibilitychange", onHidden);
     window.addEventListener("pagehide", save);
     return () => {
       window.clearTimeout(timer);
+      window.removeEventListener("beforeunload", guard);
+      document.removeEventListener("visibilitychange", onHidden);
       window.removeEventListener("pagehide", save);
     };
   }, [project, sample, write]);
@@ -103,12 +128,14 @@ export function useProjectSave(
     return true;
   }
 
+  const available = conflict && project ? db.availableDraft(project, assets) : null;
+
   async function saveCopy() {
     const tab = session.current;
-    if (!tab?.blocked || copying.current) return null;
+    if (!tab?.blocked || !available || tab.latest !== project || copying.current) return null;
     copying.current = true;
     const snapshot = tab.latest;
-    const copy = { ...snapshot, id: uid("prj"), name: (snapshot.name || "My journal").slice(0, 53) + " (copy)" };
+    const copy = { ...available.project, id: uid("prj"), name: (snapshot.name || "My journal").slice(0, 53) + " (copy)" };
     try {
       const { revision } = await db.saveProject(copy, 0, { recover: assets });
       if (tab !== session.current || tab.latest !== snapshot) return null;
@@ -124,6 +151,7 @@ export function useProjectSave(
   return {
     status,
     conflict,
+    missingPlacements: available?.missing ?? 0,
     flush,
     remove: (ids: string[], clear = false) => write({ ids, clear }),
     saveCopy,

@@ -122,24 +122,31 @@ export function SheetSizerPanel() {
   }, [sheet, usingDeclared, measured_px, target_mm]);
 
   const scale = measurement ? mmPerPx(measurement) : 0;
-  const size = sheet && scale > 0 ? physicalSize(sheet.w_px, sheet.h_px, scale) : null;
+  // PDF preview dimensions are rounded to pixels. A declared page size is
+  // already exact in both axes, including when it is rotated to fit A4.
+  const size = usingDeclared ? sheet?.declared
+    : sheet && scale > 0 ? physicalSize(sheet.w_px, sheet.h_px, scale) : null;
   /**
    * Resolution only bites on raster artwork. A PDF page is embedded as vector,
    * so the preview's own pixel count says nothing about how it will print.
    */
   const raster = sheet?.source.kind === "image";
-  const dpi = raster && scale > 0 ? effectiveDpi(scale) : 0;
-  const band = dpiBand(dpi);
-
   const plan = useMemo(
-    () => (size ? planOutput(size.w_mm, size.h_mm, { mode }) : null),
-    [size, mode],
+    () => size ? planOutput(size.w_mm, size.h_mm, {
+      mode, target_mm: usingDeclared ? undefined : target_mm,
+    }) : null,
+    [size, mode, target_mm, usingDeclared],
   );
+  const scaled = plan?.mode === "fit";
+  const cropped = plan?.mode === "single" && plan.warnings.length > 0;
+  const outputScale = scale * (plan?.scale ?? 1);
+  const dpi = raster && outputScale > 0 ? effectiveDpi(outputScale) : 0;
+  const band = dpiBand(dpi);
 
   const embedded = Number(embeddedDpi);
   const percent =
     scale > 0 && Number.isFinite(embedded) && embedded > 0
-      ? printPercent(embedded, scale)
+      ? printPercent(embedded, outputScale)
       : null;
 
   const generate = async () => {
@@ -155,7 +162,8 @@ export function SheetSizerPanel() {
         measurement: usingDeclared ? undefined : measurement,
         dpi: raster ? dpi : undefined,
       });
-      download(bytes, `${sheet.name.replace(/[^\w-]+/g, "-")}-true-size.pdf`);
+      const suffix = scaled ? "scaled-to-fit" : cropped ? "cropped" : "true-size";
+      download(bytes, `${sheet.name.replace(/[^\w-]+/g, "-")}-${suffix}.pdf`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not build the PDF.");
     } finally {
@@ -358,9 +366,14 @@ export function SheetSizerPanel() {
                 <>
                   <div className="report">
                     <div>
-                      Sheet prints at <b>{round(size.w_mm, 1)}</b> x{" "}
-                      <b>{round(size.h_mm, 1)}</b> mm
+                      {cropped ? "Full artwork" : "Sheet prints at"} <b>{round(plan.w_mm, 1)}</b> x{" "}
+                      <b>{round(plan.h_mm, 1)}</b> mm
                     </div>
+                    {scaled && !usingDeclared && (
+                      <div>Sticker prints at <b>{round(target_mm * plan.scale, 2)} mm</b> instead of {round(target_mm, 2)} mm</div>
+                    )}
+                    {cropped && <div className="warn">Only the centre will print. Use Tile to keep every sticker.</div>}
+                    {plan.rotated && <div>Turned 90° to fit A4</div>}
                     {raster ? (
                       <div>
                         <b>{Math.round(dpi)}</b> dpi effective
@@ -452,7 +465,8 @@ export function SheetSizerPanel() {
                     disabled={busy}
                     onClick={() => void generate()}
                   >
-                    {busy ? "Building PDF…" : `Download PDF at true size`}
+                    {busy ? "Building PDF…" : scaled ? "Download scaled PDF"
+                      : cropped ? "Download cropped centre" : "Download PDF at true size"}
                   </button>
                 </>
               ) : (

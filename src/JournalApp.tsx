@@ -22,7 +22,7 @@ import {
   remapCropQuarter,
 } from "./lib/geometry";
 import type { CropContext } from "./lib/geometry";
-import { buildPrintItems, resolveShape } from "./lib/printItems";
+import { buildPrintItems, printSignature, resolveShape } from "./lib/printItems";
 import { dropCount, formatChangeDrops, remapTemplate } from "./lib/layoutChange";
 import { generatePdf, packProject } from "./lib/pdf";
 import { loadSource, readImageMeta, graySquare } from "./lib/raster";
@@ -118,11 +118,9 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
   const [panel, setPanel] = useState<"photos" | "layouts">("photos");
   const [dialog, setDialog] = useState<"project" | "trip" | "delete" | "proof" | null>(null);
   const [swapping, setSwapping] = useState<SlotRef | null>(null);
-  const [ready, setReady] = useState<{ project: Project; first: number; last: number; visible: boolean } | null>(null);
-  const [cutPosition, setCutPosition] = useState<{ project: Project; index: number } | null>(null);
+  const [showReceipt, setShowReceipt] = useState(false);
+  const [cutPosition, setCutPosition] = useState<{ signature: string; index: number } | null>(null);
   const [printerChecked, setPrinterChecked] = useState(false);
-  const [justAddedIds, setJustAddedIds] = useState<string[] | null>(null);
-  const needsExport = !!ready && ready.project !== project;
   const exportJob = useRef<AbortController | null>(null);
   const [otherProjects, setOtherProjects] = useState<Project[]>([]);
   const [removing, setRemoving] = useState<Asset | null>(null);
@@ -165,11 +163,11 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
       const { signal } = controller;
       const data = sample
         ? await sampleJournal(signal)
-        : await Promise.all([db.loadProjects(), db.loadAssets()]).then(([projects, assets]) =>
-            ({ project: initialFiles ? newProject() : db.lastProject(projects) ?? newProject(), assets }));
+        : await db.loadWorkspace();
       if (signal.aborted) return;
-      const loaded = data.project;
+      const loaded = initialFiles ? newProject() : data.project ?? newProject();
       setAssets(data.assets);
+      if ("recoveryWarning" in data && data.recoveryWarning) setError(data.recoveryWarning);
       dispatch({ kind: "reset", change: {
         ...loaded, settings: { ...DEFAULT_SETTINGS, ...loaded.settings },
       } });
@@ -190,6 +188,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
       const next = new Map(sources);
       let changed = false;
       for (const a of assets) {
+        if (cancelled) break;
         if (next.has(a.id)) continue;
         try {
           next.set(a.id, await loadSource(a.blob));
@@ -296,6 +295,11 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
   const photoNames = useMemo(() => new Map(assets.map((a) => [a.id, a.name])), [assets]);
   const items = useMemo(() => (project ? buildPrintItems(project) : []), [project]);
 
+  const signature = useMemo(() => project ? printSignature(project, items) : "", [project, items]);
+  const ready = project?.lastExport;
+  const needsExport = !!ready && ready.signature !== signature;
+  const missingAssets = items.some((p) => !dims.has(p.assetId));
+
   const packed = useMemo(
     () =>
       project
@@ -332,7 +336,8 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
 
   // ---- mutations
   const patchSettings = (patch: Partial<OutputSettings>) =>
-    setProject((p) => ({ ...p, settings: { ...p.settings, ...patch } }));
+    setProject((p) => Object.entries(patch).every(([k, v]) => p.settings[k as keyof OutputSettings] === v)
+      ? p : { ...p, settings: { ...p.settings, ...patch } });
 
   const patchSpread = (id: string, fn: (s: Spread) => Spread, group?: string) =>
     setProject((p) => ({
@@ -412,7 +417,6 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
     }));
     if (made.length === 0) return;
 
-    setJustAddedIds(null);
     setBeforeArrange(project.spreads);
     setDialog(null);
     doneWithLayout();
@@ -603,7 +607,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
       }
     }
     if (added.length) {
-      setJustAddedIds(added.map((a) => a.id));
+      dispatch({ kind: "record", patch: { justAddedIds: added.map((a) => a.id) } });
       setAssets((a) => [...a, ...added]);
       setPanel("photos");
       setDrawer(false);
@@ -637,7 +641,6 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
     // Undoing back to a spread that still points at a deleted photo would put
     // an empty slot on the page and call it the old arrangement.
     setBeforeArrange(null);
-    setJustAddedIds((ids) => ids?.filter((other) => other !== id) ?? null);
     setAssets((a) => a.filter((x) => x.id !== id));
     setSources((s) => {
       const next = new Map(s);
@@ -647,6 +650,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
     dispatch({ kind: "reset", change: (p) =>
       ({
         ...p,
+        justAddedIds: p.justAddedIds?.filter((other) => other !== id),
         spreads: p.spreads.map((s) => ({
           ...s,
           placements: s.placements.filter((pl) => pl.assetId !== id),
@@ -667,7 +671,6 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
     if (!project) return;
     const retained = sample ? new Set<string>() : await saves.remove(assets.map((a) => a.id), true);
     if (!retained) return;
-    setJustAddedIds(null);
     if (retained.size) setError("Photos used in other journals were kept in the tray.");
     setSwapping(null);
     setAssets((list) => list.filter((a) => retained.has(a.id)));
@@ -675,7 +678,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
     setAssetId(null);
     setBeforeArrange(null);
     dispatch({ kind: "reset", change: (p) =>
-      ({ ...p, spreads: p.spreads.map((s) => ({ ...s, placements: [] })) }),
+      ({ ...p, justAddedIds: [], spreads: p.spreads.map((s) => ({ ...s, placements: [] })) }),
     });
   };
 
@@ -720,7 +723,10 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
       a.download = `${(project.name || APP_SLUG).replace(/[^\w-]+/g, "-")}.pdf`;
       a.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 30000);
-      setReady({ project, first: res.planSheets + 1, last: res.planSheets + res.sheets, visible: true });
+      dispatch({ kind: "record", patch: { lastExport: {
+        signature, first: res.planSheets + 1, last: res.planSheets + res.sheets,
+      } } });
+      setShowReceipt(true);
     } catch (e) {
       if (!job.signal.aborted) setError(e instanceof Error ? e.message : "Could not build the PDF.");
     } finally {
@@ -774,22 +780,39 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
   const switchProject = async (next: Project) => {
     try {
       if (!(await saves.flush())) { closeDialog(); return; }
+      // Another tab may have created or changed this journal since the switcher
+      // opened. Read the project and its tray in the same transaction.
+      const fresh = await db.loadWorkspace(next.id);
+      const latest = next.updatedAt ? fresh.project : next;
+      if (!latest) {
+        setError("This journal is no longer available. Your current journal is still open.");
+        closeDialog();
+        return;
+      }
+      const ids = new Set(fresh.assets.map((a) => a.id));
+      setSources((old) => new Map([...old].filter(([id]) => ids.has(id))));
+      setAssets(fresh.assets);
       dispatch({ kind: "reset", change: {
-        ...next, settings: { ...DEFAULT_SETTINGS, ...next.settings },
+        ...latest, settings: { ...DEFAULT_SETTINGS, ...latest.settings },
       } });
-      setJustAddedIds(null);
-      showPage(next.spreads[0]?.id ?? null);
+      setCutPosition(null);
+      setError(null);
+      showPage(latest.spreads[0]?.id ?? null);
       setBeforeArrange(null);
       setOverview(false);
       doneWithLayout();
-      setReady(null);
+      setShowReceipt(false);
       closeDialog();
     } catch {
       closeDialog();
-      setError("Couldn’t save your current project. Check browser storage.");
+      setError("Couldn’t switch journals. Check browser storage and try again.");
     }
   };
   const openTrip = () => {
+    if (missingAssets) {
+      setError("A photo is missing. Reopen this journal before rearranging to protect your pages.");
+      return;
+    }
     setDrawer(false);
     if (assets.length) setDialog("trip");
     else rail.current?.querySelector<HTMLInputElement>('input[type="file"]')?.click();
@@ -847,7 +870,8 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
         <Icon name="printer" /> Printer check
       </button>
       <p className="hint">Use A4 at Actual size (100%). Measure the 100 mm rule before cutting.</p>
-      {notReady && <p role="status">Waiting for all the photos to load.</p>}
+      {missingAssets && <p className="warn">A photo is missing. Reopen the journal before printing.</p>}
+      {notReady && !missingAssets && <p role="status">Waiting for all the photos to load.</p>}
       {!!packed?.unplaceable.length && <p className="warn">Some prints are too large for A4.</p>}
       {sample && <p className="hint">The sample images are small and may print softly.</p>}
       <button className="primary" disabled={!canPrint} onClick={reviewPrint}>
@@ -1030,6 +1054,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
                 assets={assets}
                 selectedId={assetId}
                 worstSlotMm={worstSlot}
+                reading={reading}
                 addLabel={sample ? "Start with my photos" : "Add photos"}
                 onAdd={sample ? onStart : (f) => void addPhotos(f)}
                 onSelect={(id) => {
@@ -1124,8 +1149,8 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
         </>
       ) : packed && (
         <PrintStudio view={view} project={project} photoNames={photoNames} items={items} result={packed}
-          index={cutPosition?.project === project ? cutPosition.index : 0}
-          onMove={(index) => setCutPosition({ project, index })}
+          index={cutPosition?.signature === signature ? cutPosition.index : 0}
+          onMove={(index) => setCutPosition({ signature, index })}
           needsExport={needsExport}
           sources={sources} onSettings={patchSettings} navigation={navigation} output={output}
           onView={navigate}
@@ -1155,11 +1180,11 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
           <TripArranger
             assets={assets}
             items={items}
-            justAddedIds={justAddedIds}
+            justAddedIds={project.justAddedIds ?? null}
             placedIds={placedIds}
             templates={templates}
             formatName={format.name}
-            existingSpreads={project.spreads.length}
+            spreads={project.spreads}
             onArrange={applyArrangement}
             onUndo={undoArrangement}
             canUndo={beforeArrange !== null}
@@ -1216,17 +1241,21 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
               setError(null);
               dispatch({ kind: "reset", change: copy });
               setBeforeArrange(null);
-              setReady(null);
+              setShowReceipt(false);
             }
-          }}>Save a copy</button>
+          }}>{saves.missingPlacements > 0 ? "Save a copy without missing photos" : "Save a copy"}</button>
         </div>
-      ) : (reading || error || (ready?.visible && ready.project === project)) && (
+      ) : (reading || error || (showReceipt && ready && !needsExport)) && (
         <div className="studio-status" role="status">
-          {reading ? "Adding photos…" : error ||
+          {reading ? "Adding photos… Wait for this batch before adding more." : error ||
             (ready && <>PDF ready. Print {ready.first === ready.last
               ? `page ${ready.first}` : `pages ${ready.first}–${ready.last}`} on photo paper at 100%.
               The layout plan comes first.</>)}
-          {!reading && <button onClick={() => { setReady((r) => r && { ...r, visible: false }); setError(null); }} aria-label="Dismiss">
+          {!reading && !error && ready && view !== "cut" &&
+            <button className="receipt-guide" onClick={() => { setShowReceipt(false); navigate("cut"); }}>
+              Show cut guide
+            </button>}
+          {!reading && <button onClick={() => { setShowReceipt(false); setError(null); }} aria-label="Dismiss">
             <Icon name="close" />
           </button>}
         </div>

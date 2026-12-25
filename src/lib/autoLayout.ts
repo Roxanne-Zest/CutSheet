@@ -1,7 +1,7 @@
 import type { Placement, PrintItem, Slot, Template } from "../types";
-import { fillCrop } from "./geometry";
+import { fillCrop, orientedSize, setZoom, zoomOf } from "./geometry";
 import { dedupe, DEFAULT_DEDUPE } from "./dedupe";
-import { bandFor } from "./quality";
+import { assessCrop, bandFor } from "./quality";
 import { MM_PER_INCH } from "./units";
 
 /**
@@ -23,7 +23,9 @@ import { MM_PER_INCH } from "./units";
  * edit, not an opinion about which photos are any good.
  */
 
-export type TripPhoto = {
+type Edits = Partial<Pick<Placement, "rotation" | "straighten_deg" | "crop" | "shape">>;
+
+export type TripPhoto = Edits & {
   id: string;
   name: string;
   w_px: number;
@@ -45,7 +47,7 @@ export type ArrangeOptions = {
   /** Journal reading order. Unplaced photos follow in tray order. */
   orderedIds?: readonly string[];
   /** The full print requests when re-flowing an existing journal. */
-  existing?: readonly Pick<PrintItem, "assetId" | "copies">[];
+  existing?: readonly (Pick<PrintItem, "assetId" | "copies"> & Edits)[];
   /** Start a new spread when the calendar day changes. */
   newSpreadEachDay: boolean;
   /** Never put more than this many photos on one spread. */
@@ -132,10 +134,13 @@ export const orderForTrip = (
     // A slot is a print request in its own right. Two placements of the
     // same source can have different copy counts and belong on different pages.
     const sources = new Map(remaining);
-    for (const { assetId, copies } of existing) {
+    for (const { assetId, copies, rotation, straighten_deg, crop, shape } of existing) {
       const photo = sources.get(assetId);
       if (!photo) continue;
-      current.push({ ...photo, copies: copies === 2 || copies === 3 || copies === 4 ? copies : 1 });
+      current.push({
+        ...photo, rotation, straighten_deg, crop, shape,
+        copies: copies === 2 || copies === 3 || copies === 4 ? copies : 1,
+      });
       remaining.delete(assetId);
     }
   } else if (order === "keep" || order === "reverse") {
@@ -234,18 +239,33 @@ export const readingOrder = (slots: Slot[]): Slot[] => {
  */
 export const aspectMismatch = (slot: Slot, photo: TripPhoto): number => {
   const a = slot.w_mm / slot.h_mm;
-  const b = photo.w_px / photo.h_px;
+  const { w, h } = orientedSize(photo.w_px, photo.h_px, photo.rotation ?? 0);
+  const b = w / h;
   if (!(a > 0) || !(b > 0)) return 0;
   return Math.abs(Math.log(a / b));
 };
 
-/** Resolution the photo ends up at once it is cropped to fill the slot. */
+// Keep each placement's centre and zoom when the new slot has a different
+// aspect. The editor's crop helpers clamp it to the rotated image bounds.
+const fitPhoto = (slot: Slot, photo: TripPhoto) => {
+  const { w: iw, h: ih } = orientedSize(photo.w_px, photo.h_px, photo.rotation ?? 0);
+  const ctx = { iw, ih, aspect: slot.w_mm / slot.h_mm, straighten_deg: photo.straighten_deg ?? 0 };
+  const { crop } = photo;
+  if (!crop) return { ctx, crop: fillCrop(ctx) };
+  const aspect = (crop.w * iw) / (crop.h * ih);
+  if (Math.abs(ctx.aspect - aspect) < 1e-9) return { ctx, crop };
+  const zoom = zoomOf(crop, { ...ctx, aspect });
+  return { ctx, crop: setZoom(crop, ctx, zoom) };
+};
+
+/** Use the same crop and rotation in the layout score and the printed result. */
 export const dpiIn = (slot: Slot, photo: TripPhoto): number => {
-  const a = slot.w_mm / slot.h_mm;
-  const b = photo.w_px / photo.h_px;
-  // Crop-to-fill keeps the whole of the starved axis, so the shorter side of
-  // the crop is what sets the resolution.
-  const px = b > a ? photo.h_px * a : photo.w_px;
+  if (photo.crop || photo.rotation || photo.straighten_deg) {
+    const { ctx, crop } = fitPhoto(slot, photo);
+    return assessCrop(crop, ctx, slot.w_mm, slot.h_mm).dpi;
+  }
+  // Fast path when scoring a new import against every possible template.
+  const px = Math.min(photo.w_px, photo.h_px * slot.w_mm / slot.h_mm);
   return (px * MM_PER_INCH) / slot.w_mm;
 };
 
@@ -386,27 +406,15 @@ export const planRun = (
 // Arrange
 // ---------------------------------------------------------------------------
 
-const placementFor = (slot: Slot, photo: TripPhoto): Placement => {
-  const base: Placement = {
-    slotId: slot.id,
-    assetId: photo.id,
-    crop: { x: 0, y: 0, w: 1, h: 1 },
-    rotation: 0,
-    straighten_deg: 0,
-    copies: photo.copies ?? 1,
-  };
-  return {
-    ...base,
-    // The same crop-to-fill a hand drop gets, so an arranged spread and a
-    // hand-built one are the same thing and edit identically.
-    crop: fillCrop({
-      iw: photo.w_px,
-      ih: photo.h_px,
-      aspect: slot.w_mm / slot.h_mm,
-      straighten_deg: 0,
-    }),
-  };
-};
+const placementFor = (slot: Slot, photo: TripPhoto): Placement => ({
+  slotId: slot.id,
+  assetId: photo.id,
+  crop: fitPhoto(slot, photo).crop,
+  rotation: photo.rotation ?? 0,
+  straighten_deg: photo.straighten_deg ?? 0,
+  copies: photo.copies ?? 1,
+  shape: photo.shape,
+});
 
 export const arrangeTrip = (
   photos: TripPhoto[],

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { DEFAULT_CUTPATH, KEEP_BORDER, PHOTO_BORDER_MM } from "../lib/cutpath/types";
 import type { CutPathSettings, Mask, Poly } from "../lib/cutpath/types";
 import { rasterisePolys, compositeArtwork } from "../lib/cutpath/composite";
+import { exportFrame, previewFrame } from "../lib/cutpath/artworkFrame";
+import type { ArtworkFrame } from "../lib/cutpath/artworkFrame";
 import type { Rgb } from "../lib/cutpath/composite";
 import { boundsOf } from "../lib/cutpath/trace";
 import { offsetPolys } from "../lib/cutpath/offset";
@@ -37,13 +39,12 @@ import { StickerSamples } from "./StickerSamples";
  */
 const WORK_MAX_PX = 1400;
 const DEBOUNCE_MS = 120;
-/** Cricut regenerates its contours from the alpha boundary, at this resolution. */
-const EXPORT_DPI = 300;
+const validWidth = (text: string) => Number.isFinite(Number(text)) && Number(text) >= 1;
 
 type Loaded = {
   name: string;
   sample?: boolean;
-  full: { data: Uint8ClampedArray; w: number; h: number };
+  full: { w: number; h: number };
   work: { data: Uint8ClampedArray; w: number; h: number };
   bitmap: ImageBitmap;
 };
@@ -60,16 +61,13 @@ const readImage = async (file: File): Promise<Loaded> => {
     return ctx.getImageData(0, 0, w, h);
   };
 
-  const full = draw(bitmap.width, bitmap.height);
+  // Keep just the bitmap for full-resolution exports and pixels for the worker.
   const k = Math.min(1, WORK_MAX_PX / Math.max(bitmap.width, bitmap.height));
-  const work =
-    k === 1
-      ? full
-      : draw(Math.max(1, Math.round(bitmap.width * k)), Math.max(1, Math.round(bitmap.height * k)));
+  const work = draw(Math.max(1, Math.round(bitmap.width * k)), Math.max(1, Math.round(bitmap.height * k)));
 
   return {
     name: file.name,
-    full: { data: full.data, w: full.width, h: full.height },
+    full: { w: bitmap.width, h: bitmap.height },
     work: { data: work.data, w: work.width, h: work.height },
     bitmap,
   };
@@ -156,6 +154,7 @@ export function CutPathPanel() {
    * it parses, and the setting only moves when it does.
    */
   const [widthDraft, setWidthDraft] = useState<string | null>(null);
+  const invalidWidth = widthDraft !== null && !validWidth(widthDraft);
   /**
    * Displayed width of the result canvas.
    *
@@ -299,40 +298,45 @@ export function CutPathPanel() {
       : { r: 255, g: 255, b: 255 };
   }, [borderColour]);
 
-  /** Composite at any resolution, from the polygons rather than from a bitmap. */
+  // Draw directly into the requested frame. Image, masks and cut line use the
+  // same origin even when the border extends past the source on just one side.
   const composite = useCallback(
-    (
-      src: { data: Uint8ClampedArray; w: number; h: number },
-      polys: Poly[],
-      artwork: Poly[],
-      /** Where the image turns transparent, if not at the cut path itself. */
-      clip?: Poly[],
-    ): ImageData => {
-      const pxPerMm = s.width_mm > 0 ? src.w / s.width_mm : 1;
-      const artMask = rasterisePolys(artwork, src.w, src.h, pxPerMm);
-      const cutMask = rasterisePolys(clip ?? polys, src.w, src.h, pxPerMm);
+    ({ w, h, pxPerMm, ox, oy }: ArtworkFrame, clip?: Poly[]) => {
+      if (!loaded || !result) throw new Error("Wait for the preview before exporting.");
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Could not prepare the sticker image.");
+      const sourceW = s.width_mm * pxPerMm;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(loaded.bitmap, ox, oy, sourceW, sourceW * loaded.full.h / loaded.full.w);
+      const src = ctx.getImageData(0, 0, w, h);
+      const mask = (polys: Poly[]) => rasterisePolys(polys, w, h, pxPerMm, ox, oy);
+      const artMask = mask(result.artwork);
+      const cutMask = mask(clip ?? result.polys);
       // Only the border ring is repainted. Anything deeper inside the cut than
       // the border is the sticker's own interior and keeps its pixels, even
       // where the artwork mask missed it — a white horse on a white border.
-      const border = result?.stats.target === "artwork" ? result.stats.border_mm : 0;
+      const border = result.stats.target === "artwork" ? result.stats.border_mm : 0;
       if (border > 0) {
-        const inner = rasterisePolys(offsetPolys(polys, -border * 1.15), src.w, src.h, pxPerMm);
+        const inner = mask(offsetPolys(result.polys, -border * 1.15));
         for (let i = 0; i < artMask.data.length; i++) {
           if (!inner.data[i] || artMask.data[i]) continue;
           // Except what is the colour of a shadow: a painted rim caught inside
           // the new border is exactly what is being thrown away.
           const o = i * 4;
+          if (!src.data[o + 3]) continue; // Transparent padding is part of the border.
           const lo = Math.min(src.data[o], src.data[o + 1], src.data[o + 2]);
           const hi = Math.max(src.data[o], src.data[o + 1], src.data[o + 2]);
           if (!(lo > 170 && hi - lo < 28)) artMask.data[i] = 1;
         }
       }
-      const pixels = compositeArtwork(src.data, artMask, cutMask, rgb);
-      const out = new ImageData(src.w, src.h);
-      out.data.set(pixels);
-      return out;
+      src.data.set(compositeArtwork(src.data, artMask, cutMask, rgb));
+      ctx.putImageData(src, 0, 0);
+      return canvas;
     },
-    [s.width_mm, rgb, result],
+    [loaded, s.width_mm, rgb, result],
   );
 
   useEffect(() => {
@@ -349,9 +353,10 @@ export function CutPathPanel() {
   useEffect(() => {
     const canvas = resultRef.current;
     const ctx = canvas?.getContext("2d");
-    if (!canvas || !ctx || !loaded || !result) return;
-    canvas.width = loaded.work.w;
-    canvas.height = loaded.work.h;
+    if (!canvas || !ctx || !loaded || !result || busy) return;
+    const frame = previewFrame(loaded.work, s.width_mm, boundsOf(result.polys));
+    canvas.width = frame.w;
+    canvas.height = frame.h;
 
     // A checkerboard, so transparent reads as transparent and not as white.
     ctx.fillStyle = "#20242b";
@@ -363,12 +368,7 @@ export function CutPathPanel() {
       }
     }
 
-    const composed = composite(loaded.work, result.polys, result.artwork);
-    const tmp = document.createElement("canvas");
-    tmp.width = canvas.width;
-    tmp.height = canvas.height;
-    tmp.getContext("2d")?.putImageData(composed, 0, 0);
-    ctx.drawImage(tmp, 0, 0);
+    ctx.drawImage(composite(frame), 0, 0);
     if (!showCut) return;
 
     // The cut path itself.
@@ -378,7 +378,8 @@ export function CutPathPanel() {
     // screen pixel, which antialiasing turns into almost nothing. So the line
     // is sized against the displayed width and stays the same on screen
     // whatever the artwork's resolution.
-    const pxPerMm = s.width_mm > 0 ? loaded.work.w / s.width_mm : 1;
+    const { pxPerMm, ox, oy } = frame;
+    ctx.translate(ox, oy);
     const shown = canvas.clientWidth || canvas.width;
     const scale = canvas.width / shown;
 
@@ -404,7 +405,7 @@ export function CutPathPanel() {
     ctx.lineJoin = "round";
     strokeAll("#0b1020", 3);
     strokeAll("#39d7e8", 1.5);
-  }, [loaded, result, composite, s.width_mm, paneWidth, showCut]);
+  }, [loaded, result, busy, composite, s.width_mm, paneWidth, showCut]);
 
   /**
    * Full-resolution artwork as a PNG, cut to an outline — the cut path unless
@@ -417,34 +418,10 @@ export function CutPathPanel() {
     const edge = outline ?? result.polys;
     const b = boundsOf(edge);
 
-    // Resolution is fixed in pixels-per-millimetre, once, and everything else
-    // is derived from it. Deriving a scale from the path bounds and then a
-    // second one from the image width lands a "300 dpi" export at 293 dpi.
-    // Never below the source's own resolution, so a big file is not thrown away.
-    const pxPerMm = Math.max(EXPORT_DPI / MM_PER_INCH, loaded.full.w / s.width_mm);
-    const w = Math.max(1, Math.round(s.width_mm * pxPerMm));
-    const h = Math.max(1, Math.round((loaded.full.h / loaded.full.w) * w));
-
-    const c = document.createElement("canvas");
-    c.width = w;
-    c.height = h;
-    const ctx = c.getContext("2d");
-    if (!ctx) return null;
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(loaded.bitmap, 0, 0, w, h);
-    const src = { data: ctx.getImageData(0, 0, w, h).data, w, h };
-    ctx.putImageData(composite(src, result.polys, result.artwork, edge), 0, 0);
-
-    // Trim to the path's own bounds, so the file is the sticker and nothing else.
-    const out = document.createElement("canvas");
-    out.width = Math.max(1, Math.round(b.w * pxPerMm));
-    out.height = Math.max(1, Math.round(b.h * pxPerMm));
-    out
-      .getContext("2d")
-      ?.drawImage(c, -b.x * pxPerMm, -b.y * pxPerMm);
-
+    const out = composite(exportFrame(loaded.full, s.width_mm, b), edge);
     const blob = await new Promise<Blob | null>((r) => out.toBlob(r, "image/png"));
-    return blob ? { blob, w_mm: b.w, h_mm: b.h } : null;
+    if (!blob) throw new Error("Could not create the sticker image. Try a smaller source file.");
+    return { blob, w_mm: b.w, h_mm: b.h };
   }, [loaded, result, composite, s.width_mm]);
 
   const stem = (loaded?.name ?? "cut-path").replace(/\.[^.]+$/, "").replace(/[^\w-]+/g, "-");
@@ -547,7 +524,7 @@ export function CutPathPanel() {
   };
 
   const patch = (p: Partial<CutPathSettings>) => setS((prev) => ({ ...prev, ...p }));
-  const ready = !busy && !opening && !exporting && !!result?.polys.length;
+  const ready = !invalidWidth && !busy && !opening && !exporting && !!result?.polys.length;
   const exportCurrent = async (generate: () => void | Promise<void>) => {
     if (!ready) return;
     setError(null);
@@ -621,8 +598,8 @@ export function CutPathPanel() {
               </figcaption>
             </figure>
             <figure>
-              <canvas ref={resultRef} style={{ opacity: busy || opening || !result ? 0.35 : 1 }} />
-              <figcaption>{busy || opening ? "Updating preview…" : !result ? "No preview" :
+              <canvas ref={resultRef} style={{ opacity: busy || opening || invalidWidth || !result ? 0.35 : 1 }} />
+              <figcaption>{invalidWidth ? "Preview paused" : busy || opening ? "Updating preview…" : !result ? "No preview" :
                 showCut ? "Result · cyan is the cut path" : "Result · cut line hidden"}</figcaption>
             </figure>
           </div>
@@ -636,7 +613,7 @@ export function CutPathPanel() {
         />
         {loaded && (
           <p className="readout" role="status">
-            {opening ? "Opening artwork · working…" : busy ? "Tracing…" : result
+            {invalidWidth ? "Check the whole image width." : opening ? "Opening artwork · working…" : busy ? "Tracing…" : result
               ? `${result.stats.stickers} sticker${result.stats.stickers === 1 ? "" : "s"} found · ${result.stats.nodes} nodes · ${result.stats.w_mm.toFixed(1)} × ${result.stats.h_mm.toFixed(1)} mm${
                   // The gap against what the border needs. Shown as a pair
                   // because neither number means anything alone, and together
@@ -693,24 +670,25 @@ export function CutPathPanel() {
                 <input
                   type="number"
                   min="1"
-                  step="0.5"
+                  step="any"
+                  aria-invalid={invalidWidth}
+                  aria-describedby={invalidWidth ? "cut-width-error" : undefined}
                   value={widthDraft ?? String(s.width_mm)}
                   onChange={(e) => {
                     const text = e.target.value;
                     setWidthDraft(text);
                     widthTouched.current = true;
-                    // Half-typed values are left on screen but not acted on.
-                    // Anything positive commits immediately, so the preview
-                    // still tracks the number as it is typed.
-                    const n = Number(text);
-                    if (text.trim() !== "" && Number.isFinite(n) && n > 0) {
-                      patch({ width_mm: n });
-                    }
+                    if (validWidth(text)) patch({ width_mm: Number(text) });
                   }}
-                  onBlur={() => setWidthDraft(null)}
+                  onBlur={() => { if (!invalidWidth) setWidthDraft(null); }}
                   aria-label="Whole image width in millimetres"
                 />
               </div>
+              {invalidWidth && (
+                <p id="cut-width-error" role="alert" className="hint warn">
+                  Enter a whole image width of at least 1 mm to preview and export.
+                </p>
+              )}
               <p className="hint">
                 Enter the width of the whole image, including any blank space.
                 The readout under the preview shows the size of the cut.
@@ -984,8 +962,9 @@ export function CutPathPanel() {
 
             <section data-tour="cutpath-export">
               <h2>Export</h2>
+              {error && <p className="hint warn" role="alert">{error}</p>}
               {!ready && <p className="hint" role="status">
-                {exporting ? "Preparing files…" : opening || busy
+                {invalidWidth ? "Correct the image width to export." : exporting ? "Preparing files…" : opening || busy
                   ? "Exports will be available when the preview is ready."
                   : "Adjust the trace until a cut path is visible."}
               </p>}
@@ -1114,7 +1093,6 @@ export function CutPathPanel() {
                 ))}
               </section>
             )}
-            {error && <p className="hint warn">{error}</p>}
           </>
         )}
       </aside>

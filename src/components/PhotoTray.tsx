@@ -15,6 +15,7 @@ export function PhotoTray({
   worstSlotMm,
   placedCount,
   addLabel,
+  reading,
   onAdd,
   onSelect,
   onRemove,
@@ -27,6 +28,7 @@ export function PhotoTray({
   /** How many of these are sitting in a slot, so clearing can say what it costs. */
   placedCount: number;
   addLabel: string;
+  reading: boolean;
   onAdd: (files: FileList) => void;
   onSelect: (id: string | null) => void;
   onRemove: (id: string) => void;
@@ -64,22 +66,24 @@ export function PhotoTray({
     <>
       <button
         className={`dropzone${over ? " over" : ""}`}
+        disabled={reading}
         onClick={() => input.current?.click()}
         onDragOver={(e) => {
           e.preventDefault();
-          setOver(true);
+          if (!reading) setOver(true);
         }}
         onDragLeave={() => setOver(false)}
         onDrop={(e) => {
           e.preventDefault();
           setOver(false);
-          if (e.dataTransfer.files.length) onAdd(e.dataTransfer.files);
+          if (!reading && e.dataTransfer.files.length) onAdd(e.dataTransfer.files);
         }}
       >
         <Icon name="plus" /> {addLabel}
       </button>
       <input
         ref={input}
+        disabled={reading}
         type="file"
         accept="image/*"
         multiple
@@ -120,6 +124,7 @@ export function PhotoTray({
               {band && <span className="placed-check"><Icon name="check" size={12} /></span>}
               <span className="px">{a.w_px} x {a.h_px}</span>
               <button
+                disabled={reading}
                 className="remove"
                 onClick={(e) => {
                   e.stopPropagation();
@@ -151,6 +156,7 @@ export function PhotoTray({
               </p>
               <div className="row">
                 <button
+                  disabled={reading}
                   className="grow danger"
                   onClick={() => {
                     setConfirmingClear(false);
@@ -166,6 +172,7 @@ export function PhotoTray({
             </div>
           ) : (
             <button
+              disabled={reading}
               className="ghost danger"
               style={{ width: "100%", marginTop: 8 }}
               onClick={() => setConfirmingClear(true)}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, degrees } from "pdf-lib";
+import { pdfPageSize } from "./sheetSource";
 import { generateSizerPdf, pageBox, tileWindow } from "./sizerPdf";
 import { mmPerPx, physicalSize, planOutput } from "./sheetSizer";
 import { effectiveDpi } from "./sheetSizer";
@@ -18,6 +19,29 @@ const stubPdf = async (w_mm: number, h_mm: number): Promise<Uint8Array> => {
 };
 
 describe("X5 — the sheet that comes out", () => {
+  it("keeps both PDF axes exact when the page declares a rotation", async () => {
+    const doc = await PDFDocument.load(await stubPdf(240, 140));
+    for (const rotation of [0, 90, 180, 270]) {
+      doc.getPage(0).setRotation(degrees(rotation));
+      const size = await pdfPageSize(await doc.save());
+      const [w_mm, h_mm] = rotation % 180 ? [140, 240] : [240, 140];
+      expect(size).toEqual({ w_mm, h_mm, rotation, pages: 1 });
+    }
+  });
+
+  it("reports the actual scaled feature on the page and in the warning", async () => {
+    const plan = planOutput(240, 320, { mode: "fit", target_mm: 60 });
+    expect(plan.warnings.join(" ")).toContain("60 mm sticker prints at 48.5 mm");
+    const bytes = await generateSizerPdf({
+      source: jpeg(), plan, name: "Holiday 🌞", ruler: true,
+      measurement: { measured_px: 300, target_mm: 60 },
+    });
+    const [page] = await inspectPdf(bytes);
+    expect(page.images[0].w_mm).toBeCloseTo(194, 3);
+    expect(page.images[0].h_mm).toBeCloseTo(258.6667, 3);
+    expect(page.texts.join(" ")).toContain("requested 60 mm, prints at 48.5 mm");
+  });
+
   it("draws the artwork at exactly the measured size", async () => {
     const scale = mmPerPx({ measured_px: 384, target_mm: 12 });
     const size = physicalSize(6080, 8352, scale);

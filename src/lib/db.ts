@@ -74,10 +74,14 @@ export async function saveProject(project: Project, expected: number, options: W
         await tx.done;
         return { revision: expected, retained };
       }
-      next = { ...next, spreads: next.spreads.map((spread) => ({
-        ...spread,
-        placements: remove.clear ? [] : spread.placements.filter((p) => !ids.has(p.assetId)),
-      })) };
+      next = {
+        ...next,
+        justAddedIds: remove.clear ? [] : next.justAddedIds?.filter((id) => !ids.has(id)),
+        spreads: next.spreads.map((spread) => ({
+          ...spread,
+          placements: remove.clear ? [] : spread.placements.filter((p) => !ids.has(p.assetId)),
+        })),
+      };
     }
 
     const needed = new Set(assetIds(next));
@@ -130,8 +134,102 @@ export const saveAsset = async (asset: Asset): Promise<void> => {
   await (await db()).add("assets", asset);
 };
 
-export const loadAssets = async (): Promise<Asset[]> =>
-  (await (await db()).getAll("assets")).sort((a, b) => (a.trayOrder ?? 0) - (b.trayOrder ?? 0));
+// Read the pages and tray from a single snapshot. A project selected from the
+// menu may have been edited since that menu opened, including in another tab.
+export async function loadWorkspace(id?: string) {
+  const tx = (await db()).transaction(["projects", "assets"], "readonly");
+  const projects = tx.objectStore("projects");
+  const [selected, assets] = await Promise.all([
+    id !== undefined
+      ? projects.get(id)
+      : projects.getAll().then((all) => lastProject(all.sort((a, b) => b.updatedAt - a.updatedAt))),
+    tx.objectStore("assets").getAll(),
+  ]);
+  await tx.done;
+  const project = id !== undefined ? selected : recoverJournal(selected);
+  const missing = project && project !== selected ? availableDraft(project, assets).missing : 0;
+  return {
+    project,
+    assets: assets.sort((a, b) => (a.trayOrder ?? 0) - (b.trayOrder ?? 0)),
+    recoveryWarning: missing
+      ? "Some photos were removed in another tab. A copy can keep your other edits and leave those slots empty."
+      : undefined,
+  };
+}
+
+// A deleted blob can still be in memory before reloading, but it is never
+// included in the tab checkpoint. Only an explicit copy may omit lost slots.
+export function availableDraft(project: Project, assets: Asset[]) {
+  const ids = new Set(assets.map((asset) => asset.id));
+  const missing = assetIds(project).filter((id) => !ids.has(id)).length;
+  if (!missing) return { project, missing };
+  return {
+    missing,
+    project: {
+      ...project,
+      justAddedIds: project.justAddedIds?.filter((id) => ids.has(id)),
+      spreads: project.spreads.map((spread) => ({
+        ...spread,
+        placements: spread.placements.filter((p) => ids.has(p.assetId)),
+      })),
+    },
+  };
+}
+
+// IndexedDB writes started by pagehide may be cancelled before commit. Keep
+// just the pending journal metadata in this tab. No blobs or thumbnails go
+// into session storage. The expected revision is independent of undo history.
+const PENDING = "cutsheet.pendingJournal";
+
+export function checkpoint(project: Project, expected: number): boolean {
+  try {
+    // IndexedDB preserves an explicit blank shape override. JSON normally
+    // drops that key, so distinguish it from placements with no override key.
+    const encoded = JSON.stringify({ ...project, updatedAt: expected },
+      (key, value) => key === "shape" && value === undefined ? null : value);
+    sessionStorage.setItem(PENDING, encoded);
+    return true;
+  } catch {
+    // Don't restore an older checkpoint if a larger edit exceeded quota.
+    discardCheckpoint();
+    return false;
+  }
+}
+
+export function discardCheckpoint() {
+  try { sessionStorage.removeItem(PENDING); } catch { /* storage unavailable */ }
+}
+
+export function pendingJournal(): Project | null {
+  try {
+    const raw = sessionStorage.getItem(PENDING);
+    if (!raw) return null;
+    const draft = JSON.parse(raw, (_key, value) => {
+      if (value?.shape === null) value.shape = undefined;
+      return value;
+    }) as Project;
+    if (draft?.id !== sessionStorage.getItem(ACTIVE) || !Array.isArray(draft.spreads) ||
+        !draft.settings || !Number.isSafeInteger(draft.updatedAt)) return null;
+    return draft;
+  } catch {
+    return null;
+  }
+}
+
+export function recoverJournal(stored: Project | undefined): Project | undefined {
+  const draft = pendingJournal();
+  if (!draft) return stored;
+  if (stored?.id !== draft.id && draft.updatedAt !== 0) return stored;
+  // The write can have committed just as the page closed, before the browser
+  // could clear the checkpoint. Avoid a false conflict or redundant write.
+  if (stored && JSON.stringify({ ...draft, updatedAt: stored.updatedAt }) === JSON.stringify(stored)) {
+    discardCheckpoint();
+    return stored;
+  }
+  // Never rebase the draft onto a newer revision. Saving a stale recovery
+  // must still offer Save a copy, without changing the winning journal.
+  return draft;
+}
 
 // Thumbnail calculations can complete after another tab removed this photo.
 export async function updateAsset(asset: Asset) {

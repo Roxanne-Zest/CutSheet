@@ -76,6 +76,21 @@ export const buildPrintItems = (project: Project): PrintItem[] => {
 export const effectiveGap = (gap_mm: number, bleed_mm: number): number =>
   bleed_mm > 0 ? Math.max(gap_mm, 2 * bleed_mm + 1) : gap_mm;
 
+/** Narrowest gap that holds a P-ID. Below it the P-ID prints on the photo. */
+const LABEL_GUTTER_MM = 2.5;
+
+export const labelsFitGap = (gap_mm: number): boolean => gap_mm >= LABEL_GUTTER_MM;
+
+/**
+ * Will this project print P-IDs on the finished photos? The hint in the
+ * journal and the PDF both go through `labelsFitGap`, so they cannot disagree.
+ */
+export const labelsLandOnPhotos = (s: {
+  gap_mm: number;
+  bleed_mm: number;
+  idLabels: boolean;
+}): boolean => s.idLabels && !labelsFitGap(effectiveGap(s.gap_mm, s.bleed_mm));
+
 /** Printed size including bleed. Finished size stays w_mm/h_mm. */
 export const printedSize = (
   item: PrintItem,
@@ -90,3 +105,19 @@ export const spreadTemplate = (spread: Spread): Template | undefined =>
 
 export const countPhotos = (items: PrintItem[]): number =>
   items.reduce((n, i) => n + Math.max(1, i.copies), 0);
+
+/**
+ * Compare the actual print choices, independently of project names, timestamps
+ * and saved browser state. Slot order also determines the numbering in the plan.
+ */
+export function printSignature(project: Project, items: PrintItem[]) {
+  const s = project.settings;
+  const pageNumber = new Map(project.spreads.map((page, index) => [page.id, index]));
+  return JSON.stringify([
+    project.formatId, project.spreads.map((page) => page.templateId),
+    effectiveGap(s.gap_mm, s.bleed_mm), s.bleed_mm, s.allowRotate, s.cropMarks,
+    s.idLabels, s.shapeGuides, s.cornerStyle,
+    items.map((p) => [pageNumber.get(p.fromSpread), p.fromSlot, p.assetId, p.copies, p.shape, p.rotation, p.straighten_deg,
+      p.w_mm, p.h_mm, p.crop.x, p.crop.y, p.crop.w, p.crop.h]),
+  ]);
+}
