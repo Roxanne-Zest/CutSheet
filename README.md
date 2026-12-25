@@ -1,4 +1,4 @@
-# Cut Sheet
+# Little Rule
 
 **What you specify in millimetres is what comes out of the printer in millimetres.**
 

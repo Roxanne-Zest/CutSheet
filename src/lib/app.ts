@@ -7,7 +7,7 @@
  * Storage keys (`cutsheet`, `cutsheet.mode`, `cutsheet.tour.seen`) are not the
  * product name and must not follow it: renaming them would lose saved work.
  */
-export const APP_NAME = "Cut Sheet";
+export const APP_NAME = "Little Rule";
 
 /** The name as a file name or package name. */
 export const APP_SLUG = APP_NAME.toLowerCase().replace(/[^a-z0-9]+/g, "-");
