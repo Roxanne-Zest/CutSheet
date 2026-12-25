@@ -240,3 +240,14 @@
 }
 
 .studio-dialog .saved-journal { width: 100%; margin: 3px 0; overflow-wrap: anywhere; }
+
+.print-check { display: grid; gap: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.print-check .report { border: 0; padding: 16px; background: #edf3fd; }
+.print-check .report strong { display: block; margin-bottom: 4px; font-size: 17px; }
+.print-check p, .studio-dialog .print-check label { margin: 0; }
+.print-check .warn { border-left: 3px solid currentColor; padding-left: 12px; }
+.print-check .ghost { display: flex; align-items: center; gap: 7px; justify-content: center; }
+.print-check progress { width: 100%; accent-color: var(--accent); }
+.located-photo { display: grid; place-items: center; background: var(--bg); border-radius: 10px; padding: 16px; }
+.located-photo canvas { width: auto; max-width: 100%; max-height: 30dvh; object-fit: contain; }
+.studio-status[role="alert"] button { min-width: max-content; padding: 8px; }

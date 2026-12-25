@@ -33,15 +33,16 @@ async function sampleFile(kind: Design | "sheet") {
   });
 }
 
-export function StickerSamples({ sheet = false, onTry }: {
+export function StickerSamples({ sheet = false, sheetLabel = "Try sample sheet", onTry }: {
   sheet?: boolean;
+  sheetLabel?: string;
   onTry: (sample: Promise<File>) => void;
 }) {
   if (sheet) {
     return (
       <button className="row" style={{ width: "100%" }} onClick={() => onTry(sampleFile("sheet"))}>
         <img src="/studio/sun.svg" width="42" height="42" alt="" />
-        Try sample sheet
+        {sheetLabel}
       </button>
     );
   }

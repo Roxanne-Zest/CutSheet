@@ -55,7 +55,8 @@ export function MeasureCanvas({
   const fittedRef = useRef<CanvasImageSource | null>(null);
   const [selected, setSelected] = useState<"a" | "b">("b");
   const [loupe, setLoupe] = useState<Pt | null>(null);
-  const [snapped, setSnapped] = useState<number | null>(null);
+  const [lastSnap, setSnapped] = useState<{ line: Line; moved: number } | null>(null);
+  const snapped = lastSnap?.line === line ? lastSnap.moved : null;
 
   // ---- keep the canvas the size of its box
   useEffect(() => {
@@ -174,6 +175,13 @@ export function MeasureCanvas({
       ctx.lineWidth = 1;
       ctx.strokeStyle = "rgba(210,9,97,0.7)";
       ctx.stroke();
+      const label = key.toUpperCase();
+      ctx.font = "bold 13px system-ui";
+      ctx.textAlign = "center";
+      ctx.strokeStyle = "white";
+      ctx.lineWidth = 3;
+      ctx.strokeText(label, p.x, p.y - HANDLE_PX - 8);
+      ctx.fillText(label, p.x, p.y - HANDLE_PX - 8);
     }
   }, [bitmap, w_px, h_px, line, size, view, selected, toScreen]);
 
@@ -226,8 +234,9 @@ export function MeasureCanvas({
     const axis = axisOf(l.a, l.b);
     const sa = snapEndpoint(sample, l.a, axis);
     const sb = snapEndpoint(sample, l.b, axis);
-    setSnapped(sa.moved_px + sb.moved_px);
-    return { a: sa.point, b: sb.point };
+    const adjusted = { a: sa.point, b: sb.point };
+    setSnapped({ line: adjusted, moved: sa.moved_px + sb.moved_px });
+    return adjusted;
   };
 
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -324,11 +333,6 @@ export function MeasureCanvas({
       ArrowUp: { x: 0, y: -step },
       ArrowDown: { x: 0, y: step },
     };
-    if (e.key === "Tab") {
-      e.preventDefault();
-      setSelected((s) => (s === "a" ? "b" : "a"));
-      return;
-    }
     const d = delta[e.key];
     if (!d) return;
     e.preventDefault();
@@ -353,7 +357,9 @@ export function MeasureCanvas({
         onPointerCancel={onPointerUp}
         onWheel={onWheel}
         onKeyDown={onKeyDown}
-        aria-label="Sticker sheet — drag across one sticker to measure it"
+        aria-label={line
+          ? `Sticker sheet. Endpoint ${selected.toUpperCase()} selected. Use arrow keys to move it.`
+          : "Sticker sheet. Drag across one sticker or type a distance in pixels."}
       />
 
       {loupe && (
@@ -366,9 +372,27 @@ export function MeasureCanvas({
       <div className="measure-hud">
         <span>{zoomPct}%</span>
         <span>scroll to zoom · shift-drag to pan</span>
+        {line && (
+          <div className="seg" role="group" aria-label="Measurement endpoints" style={{ pointerEvents: "auto" }}>
+            {(["a", "b"] as const).map((key) => (
+              <button
+                key={key}
+                aria-label={`Select endpoint ${key.toUpperCase()}`}
+                aria-pressed={selected === key}
+                className={selected === key ? "active" : ""}
+                onClick={() => {
+                  setSelected(key);
+                  canvasRef.current?.focus({ preventScroll: true });
+                }}
+              >
+                {key.toUpperCase()}
+              </button>
+            ))}
+          </div>
+        )}
         <span>
           {line
-            ? `endpoint ${selected.toUpperCase()} selected — arrow keys nudge 1 px, shift+arrow 10 px, tab swaps ends`
+            ? `Endpoint ${selected.toUpperCase()} · arrows move 1 px · Shift + arrows move 10 px`
             : "drag across the widest part of one sticker"}
         </span>
         {snapped !== null && (

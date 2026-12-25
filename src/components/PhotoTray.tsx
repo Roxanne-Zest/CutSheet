@@ -14,6 +14,7 @@ export function PhotoTray({
   selectedId,
   worstSlotMm,
   placedCount,
+  addLabel,
   onAdd,
   onSelect,
   onRemove,
@@ -25,6 +26,7 @@ export function PhotoTray({
   worstSlotMm: Map<string, { w: number; h: number }>;
   /** How many of these are sitting in a slot, so clearing can say what it costs. */
   placedCount: number;
+  addLabel: string;
   onAdd: (files: FileList) => void;
   onSelect: (id: string | null) => void;
   onRemove: (id: string) => void;
@@ -74,7 +76,7 @@ export function PhotoTray({
           if (e.dataTransfer.files.length) onAdd(e.dataTransfer.files);
         }}
       >
-        <Icon name="plus" /> Add photos
+        <Icon name="plus" /> {addLabel}
       </button>
       <input
         ref={input}

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import type { Asset, Template } from "../types";
+import type { Asset, PrintItem, Template } from "../types";
 import { arrangeTrip, DEFAULT_ARRANGE } from "../lib/autoLayout";
 import type { ArrangeOptions, ArrangeReport, TripPhoto } from "../lib/autoLayout";
 
@@ -14,10 +14,12 @@ import type { ArrangeOptions, ArrangeReport, TripPhoto } from "../lib/autoLayout
  */
 
 const MAX_CHOICES = [1, 2, 3, 4, 5, 6, 7, 8] as const;
+const printCount = (n: number) => `${n} ${n === 1 ? "print" : "prints"}`;
 
 export type TripArrangerProps = {
   assets: Asset[];
-  orderedIds?: string[];
+  items: PrintItem[];
+  justAddedIds?: string[] | null;
   /** Assets already sitting in a slot somewhere, which are left alone. */
   placedIds: Set<string>;
   templates: Template[];
@@ -45,25 +47,31 @@ const ORDER_NOTE: Record<ArrangeReport["ordering"], string> = {
   "file date":
     "In file-date order — these photos carry no capture time, so this is when the files were last written. Check the first spread reads right.",
   "file name": "Sorted by file name, with IMG_2 before IMG_10.",
-  "current order": "Follows the journal, then the remaining photos in the tray. Each photo appears once.",
-  "reverse order": "Reverses the journal and remaining tray photos together. Each photo appears once.",
+  "current order": "Follows the journal, then the remaining selected photos in tray order.",
+  "reverse order": "Reverses the journal and remaining selected photos together.",
 };
 
 export function TripArranger(props: TripArrangerProps) {
   const [options, setOptions] = useState<ArrangeOptions>(DEFAULT_ARRANGE);
-  const [scope, setScope] = useState<"unplaced" | "all">("unplaced");
-  const [confirming, setConfirming] = useState(false);
-
-  const photos = useMemo(() => {
+  const groups = useMemo(() => {
     const all = props.assets.map(photoOf);
-    return scope === "all" ? all : all.filter((p) => !props.placedIds.has(p.id));
-  }, [props.assets, props.placedIds, scope]);
+    const unplaced = all.filter((p) => !props.placedIds.has(p.id));
+    const batch = new Set(props.justAddedIds);
+    return { all, unplaced, added: unplaced.filter((p) => batch.has(p.id)) };
+  }, [props.assets, props.placedIds, props.justAddedIds]);
+  const [selection, setSelection] = useState<keyof typeof groups>(
+    groups.added.length ? "added" : groups.unplaced.length ? "unplaced" : "all",
+  );
+  const [confirming, setConfirming] = useState(false);
+  const photos = groups[selection];
+  const scope = selection === "all" ? "all" : "unplaced";
+  const existing = scope === "all" ? props.items : undefined;
 
   // Cheap enough to re-plan on every keystroke, so the button can be honest
   // about what it is going to do.
   const report = useMemo(
-    () => arrangeTrip(photos, props.templates, { ...options, orderedIds: props.orderedIds }),
-    [photos, props.templates, options, props.orderedIds],
+    () => arrangeTrip(photos, props.templates, { ...options, existing }),
+    [photos, props.templates, options, existing],
   );
 
   const { days } = report;
@@ -76,6 +84,16 @@ export function TripArranger(props: TripArrangerProps) {
   };
 
   const replaces = scope === "all" && props.existingSpreads > 0;
+  const printsBefore = props.items.reduce((sum, item) => sum + item.copies, 0);
+  const planned = report.spreads.flatMap((spread) => spread.placements);
+  const printsAfter = planned.reduce((sum, p) => sum + p.copies, replaces ? 0 : printsBefore);
+  // New additions can mask a loss if we compare only the overall totals.
+  const lost = replaces ? printsBefore - planned.reduce((sum, p) =>
+    sum + (props.placedIds.has(p.assetId) ? p.copies : 0), 0) : 0;
+  const selectGroup = (next: keyof typeof groups) => {
+    setSelection(next);
+    setConfirming(false);
+  };
 
   return (
     <>
@@ -86,28 +104,38 @@ export function TripArranger(props: TripArrangerProps) {
         </p>
       ) : (
         <>
-          <div className="seg" style={{ marginBottom: 8 }}>
+          <div className="seg" role="group" aria-label="Photos to arrange" style={{ marginBottom: 8 }}>
+            {groups.added.length > 0 && (
+              <button
+                className={selection === "added" ? "active" : ""}
+                aria-pressed={selection === "added"}
+                onClick={() => selectGroup("added")}
+              >
+                Just added ({groups.added.length})
+              </button>
+            )}
             <button
-              className={scope === "unplaced" ? "active" : ""}
-              onClick={() => {
-                setScope("unplaced");
-                setConfirming(false);
-              }}
-              title="Only photos not already in a spread"
+              className={selection === "unplaced" ? "active" : ""}
+              aria-pressed={selection === "unplaced"}
+              onClick={() => selectGroup("unplaced")}
             >
-              New photos
+              All unplaced ({groups.unplaced.length})
             </button>
             <button
-              className={scope === "all" ? "active" : ""}
-              onClick={() => {
-                setScope("all");
-                setConfirming(false);
-              }}
-              title="Every photo, replacing the spreads you have"
+              className={selection === "all" ? "active" : ""}
+              aria-pressed={selection === "all"}
+              onClick={() => selectGroup("all")}
             >
               All photos
             </button>
           </div>
+          <p className="hint">
+            {selection === "added"
+              ? "Only photos from your latest import."
+              : selection === "unplaced"
+                ? "Every photo in the shared tray that isn’t already in this journal."
+                : "The whole shared tray, including photos from other journals."}
+          </p>
 
           <label className="field">
             Photo order
@@ -137,6 +165,9 @@ export function TripArranger(props: TripArrangerProps) {
                 />
                 One photo per burst
               </label>
+              {replaces && options.skipDuplicates && (
+                <p className="hint">Every photo already on a page stays, even in a burst.</p>
+              )}
             </>
           ) : (
             <p className="hint">Choose date order to split by day or keep one photo per burst.</p>
@@ -162,6 +193,7 @@ export function TripArranger(props: TripArrangerProps) {
               <b>{report.spreads.length}</b> spread
               {report.spreads.length === 1 ? "" : "s"}
             </div>
+            <div>Journal total after arranging · {printCount(printsAfter)}</div>
             {report.skipped.length > 0 && (
               <div>
                 <b>{report.skipped.length}</b> near-duplicate
@@ -189,9 +221,8 @@ export function TripArranger(props: TripArrangerProps) {
 
           {options.skipDuplicates && report.skipped.length > 0 && (
             <p className="hint">
-              Where you took the same shot several times, the sharpest one goes on
-              the page. The rest stay in your tray — nothing is deleted, and you can
-              drop any of them into a slot yourself.
+              The sharpest shot from each new burst goes on the page. The others
+              stay in your tray so you can add them later.
             </p>
           )}
           {report.cannotCompare && photos.length > 1 && (
@@ -204,10 +235,15 @@ export function TripArranger(props: TripArrangerProps) {
 
           {confirming ? (
             <div className="confirm">
-              <b>Replace all {props.existingSpreads} spreads?</b>
+              <b>Replace {props.existingSpreads === 1 ? "this spread" : `all ${props.existingSpreads} spreads`}?</b>
               <p>
-                Everything you have arranged and cropped by hand goes, and all{" "}
-                {photos.length} photos are laid out again from scratch. Undo puts it back.
+                Layouts and crops will be refitted. Undo restores them.
+              </p>
+              <p className={lost > 0 ? "warn" : undefined}>
+                {printCount(printsBefore)} before · {printsAfter} after.
+                {lost > 0
+                  ? ` This would remove ${printCount(lost)} from your existing pages.`
+                  : " Existing copy counts are kept."}
               </p>
               <div className="row">
                 <button

@@ -295,13 +295,27 @@ export type DedupeResult<T extends DedupeCandidate> = {
 export const dedupe = <T extends DedupeCandidate>(
   ordered: T[],
   o: DedupeOptions = DEFAULT_DEDUPE,
+  keepPlaced?: (photo: T) => boolean,
 ): DedupeResult<T> => {
   const clusters = clusterDuplicates(ordered, o);
-  const dropped = clusters.flatMap((c) => c.drop);
+  // A deliberate placement outranks even a sharper near-duplicate. Keep
+  // every placed occurrence in the original order within its burst.
+  const dropped: T[] = [];
+  let bursts = 0;
+  for (const { keep, drop } of clusters) {
+    if (!drop.length) continue;
+    const group = [keep, ...drop];
+    const skipped = keepPlaced && group.some(keepPlaced)
+      ? group.filter((p) => !keepPlaced(p))
+      : drop;
+    if (skipped.length) bursts++;
+    dropped.push(...skipped);
+  }
+  const skipped = new Set(dropped);
   return {
-    kept: clusters.map((c) => c.keep),
+    kept: ordered.filter((p) => !skipped.has(p)),
     dropped,
-    bursts: clusters.filter((c) => c.drop.length > 0).length,
+    bursts,
     unusable: ordered.length > 0 && !ordered.some(comparable),
   };
 };

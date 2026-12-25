@@ -1,4 +1,4 @@
-import type { Placement, Slot, Template } from "../types";
+import type { Placement, PrintItem, Slot, Template } from "../types";
 import { fillCrop } from "./geometry";
 import { dedupe, DEFAULT_DEDUPE } from "./dedupe";
 import { bandFor } from "./quality";
@@ -35,6 +35,8 @@ export type TripPhoto = {
   thumb?: string;
   sharpness?: number;
   contrast?: number;
+  /** Only present for an existing placement, including a single requested print. */
+  copies?: Placement["copies"];
 };
 
 export type ArrangeOptions = {
@@ -42,6 +44,8 @@ export type ArrangeOptions = {
   order?: "time" | "keep" | "reverse" | "name";
   /** Journal reading order. Unplaced photos follow in tray order. */
   orderedIds?: readonly string[];
+  /** The full print requests when re-flowing an existing journal. */
+  existing?: readonly Pick<PrintItem, "assetId" | "copies">[];
   /** Start a new spread when the calendar day changes. */
   newSpreadEachDay: boolean;
   /** Never put more than this many photos on one spread. */
@@ -120,24 +124,34 @@ export const naturalCompare = (a: string, b: string): number => {
  */
 export const orderForTrip = (
   photos: TripPhoto[],
-  { order = "time", orderedIds = [] }: Pick<ArrangeOptions, "order" | "orderedIds"> = {},
+  { order = "time", orderedIds = [], existing }: Pick<ArrangeOptions, "order" | "orderedIds" | "existing"> = {},
 ): TripPhoto[] => {
-  if (order === "keep" || order === "reverse") {
-    // A photo may appear several times in the journal. Use its first placement,
-    // ignore deleted IDs and keep each photo in the chosen collection once.
-    const remaining = new Map(photos.map((p) => [p.id, p]));
-    const current: TripPhoto[] = [];
+  const current: TripPhoto[] = [];
+  const remaining = new Map(photos.map((p) => [p.id, p]));
+  if (existing?.length) {
+    // A slot is a print request in its own right. Two placements of the
+    // same source can have different copy counts and belong on different pages.
+    const sources = new Map(remaining);
+    for (const { assetId, copies } of existing) {
+      const photo = sources.get(assetId);
+      if (!photo) continue;
+      current.push({ ...photo, copies: copies === 2 || copies === 3 || copies === 4 ? copies : 1 });
+      remaining.delete(assetId);
+    }
+  } else if (order === "keep" || order === "reverse") {
+    // An order hint alone only specifies where each unique source belongs.
     for (const id of orderedIds) {
       const photo = remaining.get(id);
       if (!photo) continue;
       current.push(photo);
       remaining.delete(id);
     }
-    current.push(...remaining.values());
-    return order === "reverse" ? current.reverse() : current;
   }
-  if (order === "name") return [...photos].sort((a, b) => naturalCompare(a.name, b.name));
-  return [...photos].sort((a, b) => {
+  current.push(...remaining.values());
+  if (order === "keep") return current;
+  if (order === "reverse") return current.reverse();
+  if (order === "name") return current.sort((a, b) => naturalCompare(a.name, b.name));
+  return current.sort((a, b) => {
     const at = a.takenAt;
     const bt = b.takenAt;
     if (at !== undefined && bt !== undefined && at !== bt) return at - bt;
@@ -379,7 +393,7 @@ const placementFor = (slot: Slot, photo: TripPhoto): Placement => {
     crop: { x: 0, y: 0, w: 1, h: 1 },
     rotation: 0,
     straighten_deg: 0,
-    copies: 1,
+    copies: photo.copies ?? 1,
   };
   return {
     ...base,
@@ -413,7 +427,7 @@ export const arrangeTrip = (
   // far as the page is concerned, and it should not be the spread planner that
   // finds out. The dropped ones are reported, never deleted.
   const sifted = chronological && options.skipDuplicates
-    ? dedupe(ordered, DEFAULT_DEDUPE)
+    ? dedupe(ordered, DEFAULT_DEDUPE, (p) => p.copies !== undefined)
     : { kept: ordered, dropped: [] as TripPhoto[], bursts: 0, unusable: false };
 
   const runs = chronological && options.newSpreadEachDay ? splitByDay(sifted.kept) : [sifted.kept];

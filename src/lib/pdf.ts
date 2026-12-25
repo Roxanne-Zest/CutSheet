@@ -222,6 +222,13 @@ export const generatePdf = async (o: GenerateOptions): Promise<GenerateResult> =
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
 
+  // The document title and journal keep the original Unicode name. The
+  // standard PDF fonts can only draw a subset of those characters on paper.
+  const supported = new Set(bold.getCharacterSet());
+  const printedName = Array.from(project.name.normalize("NFC"), (ch) =>
+    supported.has(ch.codePointAt(0)!) ? ch : " "
+  ).join("").replace(/\s+/g, " ").trim() || APP_NAME;
+
   const totalWork = items.length * 2 + result.sheets + 1;
   let done = 0;
   const tick = (label: string) => {
@@ -295,7 +302,7 @@ export const generatePdf = async (o: GenerateOptions): Promise<GenerateResult> =
     const page = pdf.addPage([mmToPt(A4.w_mm), mmToPt(A4.h_mm)]);
     const d = makeDraw(page, A4.h_mm);
 
-    d.text(project.name || APP_NAME, PLAN_MARGIN_MM, 14, bold, 13);
+    d.text(printedName, PLAN_MARGIN_MM, 14, bold, 13);
     d.text(
       `Layout plan — where each photo goes. Shown at actual size.${
         planSheets > 1 ? `  Plan page ${s} of ${planSheets}` : ""
@@ -465,7 +472,7 @@ export const generatePdf = async (o: GenerateOptions): Promise<GenerateResult> =
     const sheetCoverage = ((usedArea / (area.w * area.h)) * 100).toFixed(1);
 
     drawFooterRule(d, font, bold, [
-      `${project.name || APP_NAME} — sheet ${sheet} of ${result.sheets}`,
+      `${printedName} — sheet ${sheet} of ${result.sheets}`,
       `${sheetItems} photo${sheetItems === 1 ? "" : "s"} on this sheet · ${sheetCoverage}% coverage`,
       `Gap ${gap} mm · rotation ${allowRotate ? "on" : "off"} · ${photos} photos total`,
     ]);

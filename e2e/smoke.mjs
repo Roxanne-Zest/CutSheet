@@ -5,6 +5,8 @@
  * Run with the dev server up:  node e2e/smoke.mjs [url]
  */
 import { dismissTour, launch } from "./browser.mjs";
+import { checkStorageFixes } from "./storageFixes.mjs";
+import { checkPrintFixes } from "./printFixes.mjs";
 import { checkStudio } from "./studioChecks.mjs";
 import { PDFDocument } from "pdf-lib";
 import { inflateSync } from "node:zlib";
@@ -192,9 +194,11 @@ const run = async () => {
   else fail("app reported no sheets to print");
 
   // ---- generate
+  await page.click('button:has-text("Generate A4 PDF")');
+  await page.getByRole("dialog", { name: "Before you print" }).waitFor();
   const [download] = await Promise.all([
     page.waitForEvent("download", { timeout: 60000 }),
-    page.click('button:has-text("Generate A4 PDF")'),
+    page.getByRole("button", { name: "Download PDF", exact: true }).click(),
   ]);
   const pdfPath = join(OUT, "cutsheet.pdf");
   await download.saveAs(pdfPath);
@@ -300,6 +304,8 @@ if (rulersFound === expectedSheets && expectedSheets > 0) {
 
   writeFileSync(join(OUT, "sizes.json"), JSON.stringify([...sizes], null, 2));
   await checkStudio(page, OUT);
+  await checkStorageFixes(browser, URL_);
+  await checkPrintFixes(browser, URL_);
   await browser.close();
 };
 
