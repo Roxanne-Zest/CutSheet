@@ -1,5 +1,6 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import type { Poly, Ring } from "./types";
+import { APP_NAME } from "../app";
 import { A4, mmToPt, round } from "../units";
 import { INK, MUTED, PRINT_AT_100, RULER_CHECK, drawRuler100, makeDraw } from "../pdfDraw";
 import { boundsOf } from "./trace";
@@ -65,7 +66,7 @@ export const toSvg = (o: ExportInput): string => {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
      width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}">
-  <title>${o.name} — Cut Sheet cut path</title>
+  <title>${o.name} — ${APP_NAME} cut path</title>
   <g id="artwork">${image}
   </g>
   <g id="cut" data-cut-path="true"
@@ -151,8 +152,8 @@ export type PdfExportInput = ExportInput & {
  */
 export const toPdf = async (o: PdfExportInput): Promise<Uint8Array> => {
   const pdf = await PDFDocument.create();
-  pdf.setTitle(`${o.name} — Cut Sheet cut path`);
-  pdf.setProducer("Cut Sheet");
+  pdf.setTitle(`${o.name} — ${APP_NAME} cut path`);
+  pdf.setProducer(APP_NAME);
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
 

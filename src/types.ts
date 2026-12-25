@@ -1,5 +1,5 @@
 /**
- * Cut Sheet data model.
+ * The data model.
  *
  * Everything physical is in millimetres. Crops are normalised 0..1 against the
  * *oriented* source image (i.e. after the placement's 90-degree rotation has

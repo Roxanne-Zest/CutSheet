@@ -1,5 +1,5 @@
 {
-  "name": "cutsheet",
+  "name": "cut-sheet",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
+    "licences": "node scripts/licences.mjs",
     "e2e": "node e2e/smoke.mjs",
     "e2e:render": "node e2e/render-pdf.mjs",
     "e2e:scale": "node e2e/scale.mjs",

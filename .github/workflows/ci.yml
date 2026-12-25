@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      # The built app, not the dev server: test what ships.
+      - name: Serve the build
+        run: |
+          npm run preview -- --port 5177 --strictPort &
+          timeout 30 sh -c 'until curl -sf http://localhost:5177/ > /dev/null; do sleep 1; done'
+      - run: npm run e2e
+      - run: npm run e2e:render
+      - run: npm run e2e:scale
+      - run: npm run e2e:cutpath
+      - run: npm run e2e:trip
+      - run: npm run e2e:tour

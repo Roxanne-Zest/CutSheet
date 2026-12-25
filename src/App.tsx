@@ -3,7 +3,9 @@ import { JournalApp } from "./JournalApp";
 import { ReferenceCardPanel } from "./components/ReferenceCardPanel";
 import { SheetSizerPanel } from "./components/SheetSizerPanel";
 import { CutPathPanel } from "./components/CutPathPanel";
+import { Licences } from "./components/Licences";
 import { Tour } from "./components/Tour";
+import { APP_NAME } from "./lib/app";
 import { MODES, isMode, modeInfo } from "./lib/modes";
 import type { AppMode } from "./lib/modes";
 import { hasSeenTour, markTourSeen } from "./lib/tour";
@@ -25,6 +27,10 @@ export type { AppMode };
 
 const STORAGE_KEY = "cutsheet.mode";
 
+/** The last word of the name takes the accent colour. */
+const firstWords = APP_NAME.split(" ").slice(0, -1).join(" ");
+const lastWord = APP_NAME.split(" ").at(-1);
+
 const initialMode = (): AppMode => {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
@@ -42,6 +48,7 @@ export default function App() {
    * not a gate. After that the Tour button is the only way back in.
    */
   const [touring, setTouring] = useState(false);
+  const [showLicences, setShowLicences] = useState(false);
   /**
    * The tool to hand back when the tour ends. The tour switches tools as it
    * goes and would otherwise abandon you on the last one it visited, which for
@@ -81,7 +88,7 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <h1 data-tour="title">
-          Cut<span>Sheet</span>
+          {firstWords} <span>{lastWord}</span>
         </h1>
         <nav className="seg modes" data-tour="modes">
           {MODES.map((m) => (
@@ -106,6 +113,9 @@ export default function App() {
         >
           Tour
         </button>
+        <button className="ghost" onClick={() => setShowLicences(true)}>
+          Licences
+        </button>
       </header>
 
       <div className={`app-body ${mode}`}>
@@ -114,6 +124,8 @@ export default function App() {
         {mode === "sizer" && <SheetSizerPanel />}
         {mode === "cutpath" && <CutPathPanel />}
       </div>
+
+      {showLicences && <Licences onClose={() => setShowLicences(false)} />}
 
       {touring && (
         <Tour mode={mode} onGoToMode={setMode} onClose={endTour} />

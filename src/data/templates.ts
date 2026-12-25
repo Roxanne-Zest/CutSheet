@@ -1,5 +1,5 @@
 /**
- * Cut Sheet — template seed data
+ * Template seed data
  *
  * All units in millimetres. Origin is top-left of the journal page.
  * Every slot has been checked to sit inside its page margin.
