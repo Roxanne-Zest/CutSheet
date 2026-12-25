@@ -1,3 +1,4 @@
+import { modules } from "./deferred";
 import type { SizerSource } from "./sizerPdf";
 
 /**
@@ -32,7 +33,7 @@ export const isPdf = (file: File): boolean =>
 
 /** Load pdf-lib only for PDFs. PNG and JPEG use the browser's image decoder. */
 export const pdfPageSize = async (bytes: Uint8Array, pageIndex = 0) => {
-  const reader = await import("./sheetPdfSize").catch(() => {
+  const reader = await modules.sheetPdfSize().catch(() => {
     throw new Error("Could not load the PDF reader. Check your connection and try again.");
   });
   return reader.pdfPageSize(bytes, pageIndex);
@@ -59,7 +60,7 @@ const loadPdf = async (file: File, pageIndex: number): Promise<LoadedSheet> => {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const [declared, pdfjs] = await Promise.all([
     pdfPageSize(bytes, pageIndex),
-    import("pdfjs-dist").catch(() => {
+    modules.pdfReader().catch(() => {
       throw new Error("Could not load the PDF preview. Check your connection and try again.");
     }),
   ]);

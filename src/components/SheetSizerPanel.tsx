@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { modules } from "../lib/deferred";
 import { MeasureCanvas } from "./MeasureCanvas";
 import { StickerSamples } from "./StickerSamples";
 import type { Line } from "./MeasureCanvas";
@@ -154,7 +155,7 @@ export function SheetSizerPanel() {
     setBusy("exporting");
     setError(null);
     try {
-      const { generateSizerPdf } = await import("../lib/sizerPdf").catch(() => {
+      const { generateSizerPdf } = await modules.sizerPdf().catch(() => {
         throw new Error("Could not load the PDF tools. Check your connection and try again.");
       });
       const bytes = await generateSizerPdf({

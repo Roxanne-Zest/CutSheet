@@ -9,6 +9,10 @@ export default defineConfig({
   build: {
     rolldownOptions: {
       output: {
+        // Keep the app shell (including React) above the lazy chunks. A retry
+        // changes only their directory, so relative imports get fresh URLs
+        // while ../../index-*.js continues to resolve to the running app.
+        chunkFileNames: 'assets/tools/current/[name]-[hash].js',
         codeSplitting: {
           includeDependenciesRecursively: false,
           groups: [
@@ -22,6 +26,29 @@ export default defineConfig({
   },
   plugins: [
     react(),
+    {
+      name: 'tool-recovery',
+      // Record the exact filenames for this build without preloading the tools.
+      transformIndexHtml(_, { bundle }) {
+        return Object.values(bundle ?? {}).flatMap(chunk => {
+          if (chunk.type !== 'chunk' || !chunk.isDynamicEntry) return []
+          const key = chunk.facadeModuleId?.includes('/pdfjs-dist/') ? 'pdfReader' : chunk.name
+          const css = [...(chunk.viteMetadata?.importedCss ?? [])]
+          return [{
+            injectTo: 'head' as const,
+            tag: 'meta',
+            attrs: { name: 'module-' + key, content: [chunk.fileName, ...css].join(' ') },
+          }]
+        })
+      },
+      // Same internal rewrite as netlify.toml. No redirect to the failed URL.
+      configurePreviewServer(server) {
+        server.middlewares.use((req, _res, next) => {
+          req.url = req.url?.replace(/^\/assets\/retry\/\d+\//, '/assets/tools/current/')
+          next()
+        })
+      },
+    },
     {
       name: 'app-name',
       transformIndexHtml: (html) => html.replaceAll('%APP_NAME%', APP_NAME),

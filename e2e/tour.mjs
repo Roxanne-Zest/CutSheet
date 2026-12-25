@@ -9,6 +9,7 @@
  *
  * Run with a server up:  node e2e/tour.mjs [url]
  */
+import { checkRecovery } from "./recovery.mjs";
 import { checkLoading } from "./loading.mjs";
 import { launch } from "./browser.mjs";
 
@@ -245,6 +246,7 @@ const run = async (browser) => {
   // apply to the production build served in CI and by npm run preview.
   if (await page.locator('script[type="module"][src^="/assets/"]').count()) {
     await checkLoading(browser, URL_);
+    await checkRecovery(browser, URL_);
   }
   console.log(failures === 0 ? "\nAll tour checks passed." : `\n${failures} check(s) failed.`);
 };

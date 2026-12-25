@@ -1,6 +1,8 @@
+import { modules } from "../deferred";
 import type { Poly, Ring } from "./types";
 import { APP_NAME } from "../app";
 import { round } from "../units";
+import { pdfFitError } from "./pdfFit";
 import { boundsOf } from "./trace";
 import { offsetPolys } from "./offset";
 import type { CurvePoly } from "./curves";
@@ -108,21 +110,7 @@ ${paths}
 `;
 };
 
-/**
- * Silhouette registration marks.
- *
- * The geometry below follows the published Silhouette layout — a filled square
- * at top-left and an L-bracket at top-right and bottom-left — but the exact
- * dimensions vary between Studio versions and machines, and this has not been
- * verified against a real cut. Treat it as a starting point and run a test cut
- * before trusting it with a whole sheet.
- */
-export const SILHOUETTE = {
-  margin_mm: 15,
-  squareSize_mm: 5,
-  legLength_mm: 20,
-  legWidth_mm: 5,
-} as const;
+export { SILHOUETTE } from "./pdfFit";
 
 export type PdfExportInput = ExportInput & {
   /** Registration marks for a Silhouette, rather than a plain trim guide. */
@@ -133,7 +121,9 @@ export type PdfExportInput = ExportInput & {
 
 // PNG, SVG and the Cricut pair never need the PDF renderer.
 export const toPdf = async (o: PdfExportInput): Promise<Uint8Array> => {
-  const { renderPathPdf } = await import("./pathPdf").catch(() => {
+  const error = pdfFitError(o.w_mm, o.h_mm, o.registrationMarks);
+  if (error) throw new Error(error);
+  const { renderPathPdf } = await modules.pathPdf().catch(() => {
     throw new Error("Couldn’t load the PDF tools. Check your connection and try again.");
   });
   return renderPathPdf(o);
