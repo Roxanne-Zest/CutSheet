@@ -424,8 +424,11 @@ const run = async () => {
   if (errors.length) fail(`console errors: ${errors.join(" | ")}`);
   else pass("no console errors");
 
-  await checkArrangeFixes(browser, URL_);
-  await browser.close();
+  try {
+    await checkArrangeFixes(browser, URL_);
+  } finally {
+    await browser.close();
+  }
   console.log(failures === 0 ? "\nAll trip checks passed." : `\n${failures} check(s) failed.`);
 };
 

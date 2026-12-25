@@ -12,7 +12,10 @@ export async function checkArrangeFixes(browser, url) {
   const photos = (...ids) => ids.map((id) =>
     fileURLToPath(new URL(`../public/studio/amalfi-${id}.jpg`, import.meta.url)));
   const importPhotos = async (...ids) => {
-    await page.setInputFiles('.studio-tray input[type="file"]', photos(...ids));
+    // Use the visible button. Setting files on a hidden input can bypass the
+    // project dialog while the previous journal is still being saved.
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), click("Add photos")]);
+    await chooser.setFiles(photos(...ids));
     await page.getByRole("dialog", { name: "Arrange a trip" }).waitFor();
     assert.equal(await button(`Just added (${ids.length})`).getAttribute("aria-pressed"), "true");
   };
@@ -47,6 +50,8 @@ export async function checkArrangeFixes(browser, url) {
     await click("Arrange");
     await click("Project options");
     await click("New project");
+    await page.getByRole("dialog", { name: "Your project" }).waitFor({ state: "hidden" });
+    assert.equal(await page.locator(".chip:has(.placed-check)").count(), 0);
     await importPhotos(5, 6);
     assert.match(await page.locator("dialog .report").innerText(), /^2 photos/);
     await click("All unplaced (6)");
