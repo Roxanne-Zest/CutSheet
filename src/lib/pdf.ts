@@ -53,6 +53,8 @@ export type GenerateResult = {
   packResult: PackResult;
   photos: number;
   sheets: number;
+  /** Number of layout pages before the printable photo sheets. */
+  planSheets: number;
   coverage: number;
   unplaceable: PrintItem[];
 };
@@ -478,6 +480,7 @@ export const generatePdf = async (o: GenerateOptions): Promise<GenerateResult> =
     packResult: result,
     photos,
     sheets: result.sheets,
+    planSheets,
     coverage: result.coverage,
     unplaceable: result.unplaceable
       .map((u) => itemById.get(u.itemId))

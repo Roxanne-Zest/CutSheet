@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Asset } from "../types";
 import { BAND_COLOR, BAND_LABEL, bandFor } from "../lib/quality";
+import { Icon } from "./Icon";
 import { MM_PER_INCH } from "../lib/units";
 
 /**
@@ -59,7 +60,7 @@ export function PhotoTray({
 
   return (
     <>
-      <div
+      <button
         className={`dropzone${over ? " over" : ""}`}
         onClick={() => input.current?.click()}
         onDragOver={(e) => {
@@ -73,8 +74,8 @@ export function PhotoTray({
           if (e.dataTransfer.files.length) onAdd(e.dataTransfer.files);
         }}
       >
-        Drop photos here, or click to choose
-      </div>
+        <Icon name="plus" /> Add photos
+      </button>
       <input
         ref={input}
         type="file"
@@ -112,8 +113,9 @@ export function PhotoTray({
                 band ? `\n${BAND_LABEL[band]}` : ""
               }`}
             >
-              {urls.get(a.id) && <img src={urls.get(a.id)} alt={a.name} />}
+              {urls.get(a.id) && <img draggable={false} src={urls.get(a.id)} alt={a.name} />}
               {band && <span className="dot" style={{ background: BAND_COLOR[band] }} />}
+              {band && <span className="placed-check"><Icon name="check" size={12} /></span>}
               <span className="px">{a.w_px} x {a.h_px}</span>
               <button
                 className="remove"
@@ -121,6 +123,8 @@ export function PhotoTray({
                   e.stopPropagation();
                   onRemove(a.id);
                 }}
+                onKeyDown={(e) => e.stopPropagation()}
+                aria-label={`Remove ${a.name}`}
                 title="Remove photo"
               >
                 x
@@ -136,7 +140,7 @@ export function PhotoTray({
             <div className="confirm">
               <b>Remove all {assets.length} photos?</b>
               <p>
-                They go from this browser for good — there is no copy anywhere else.
+                Photos used in other journals stay in the tray. The rest are removed from this browser for good.
                 {placedCount > 0 &&
                   ` ${placedCount} of them ${
                     placedCount === 1 ? "is" : "are"

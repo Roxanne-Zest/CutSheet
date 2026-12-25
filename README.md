@@ -9,7 +9,7 @@ Four tools that share one promise:
 | **Reference card** | Finding out whether your printer scales at all. One page of shapes at known sizes. |
 | **Sheet sizer** | Artwork somebody else made. Measure one sticker, print the sheet at true size. |
 | **Cut path** | A sticker with a messy painted-on border. Throw that edge away and build a real vector cut path. |
-| **Journal** | Photos you laid out yourself. Pick a template, drop photos in, guillotine. Or drop a whole trip in and let it arrange the spreads. |
+| **Journal** | Arrange a collection into journal pages, pack the prints onto A4 and follow the cuts strip by strip. |
 
 ```
 Journal                       Sheet sizer
@@ -26,13 +26,36 @@ Generate → A4 PDF             Print at 100% → punch
 Print at 100% → guillotine
 ```
 
+### Using the journal
+
+1. **Arrange** your photos by date, file name, current order or reverse order.
+   Choose a journal size and a limit of one to eight photos per page. Open
+   **All pages** to drag pages into order or use the arrow buttons. Drag a
+   photo between slots or select **Swap** and pick another slot. Undo and
+   redo cover layout and print changes. Removing a source photo is permanent.
+2. **Print sheets** shows the actual packed A4 sheets. Choose **Trimmer** for
+   shared cuts or **Scissors** for 3 mm gaps. If a different setting saves a
+   sheet, the preview offers the change. Select a print to edit it back in
+   the journal. The PDF starts with the layout plan. After exporting, follow
+   the page numbers shown for photo paper and print at 100% / Actual size.
+3. **Cut guide** highlights each horizontal cut, then each strip in order.
+   The pink highlights stay on screen. Check the 100 mm rule on the print
+   before you cut.
+
+Open **Project options** to switch saved journals or try the Amalfi Coast
+sample. Sample edits and uploads are temporary. Your own journals share a
+local photo tray. Clearing the tray keeps photos used in other journals.
+The starter artwork is generated for the app. The bundled fonts and their
+licences live in `public/fonts`. The two sticker tools also have samples
+you can open without choosing a file.
+
 ### Arranging a trip
 
 Dropping two hundred holiday photos in and placing them by hand is two hundred
 drags before you have looked at a single page. **Arrange a trip** does the
 first pass:
 
-- **Order** comes from the capture time inside the file — the EXIF block a
+- **Date order** (the default) comes from the capture time inside the file — the EXIF block a
   camera writes — so two cameras on one trip interleave correctly, which file
   names never do. No capture time, and it falls back to the file date, then to
   the name, and says which it used.
@@ -147,6 +170,8 @@ npm run e2e:licences     # the licences page: notices present, focus returned on
 npm run e2e:render       # renders the PDF pages to e2e-out/*.png to look at
 ```
 
+The journal end-to-end script also exercises sample isolation, undo and redo,
+sheet savings, PDF page guidance, the cutting sequence and the sticker samples.
 CI runs lint, the unit tests, the build and every script above on each pull
 request.
 

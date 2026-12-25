@@ -8,7 +8,7 @@ import { SlotCanvas } from "./SlotCanvas";
 
 /**
  * One spread, rendered at `scale` px per mm. Slots are drop targets; a filled
- * slot pans on drag and zooms on wheel.
+ * slot can move between pages. Once selected, dragging pans the crop instead.
  */
 
 export type SpreadViewProps = {
@@ -22,6 +22,7 @@ export type SpreadViewProps = {
   shapeOf: (slot: Slot, placement: Placement | undefined) => Slot["shape"];
   onSelectSlot: (slotId: string) => void;
   onDropAsset: (slotId: string, assetId: string) => void;
+  onSwap?: (fromPage: string, fromSlot: string, toSlot: string) => void;
   onCropChange: (slotId: string, crop: Placement["crop"]) => void;
   interactive?: boolean;
 };
@@ -70,6 +71,24 @@ export function SpreadView(props: SpreadViewProps) {
         const shape = props.shapeOf(slot, placement);
         const w = slot.w_mm * scale;
         const h = slot.h_mm * scale;
+        const selected = props.selectedSlotId === slot.id;
+        const movable = !!(interactive && props.onSwap && placement && !selected);
+        const label = props.labels.get(slot.id);
+
+        function pan(dx: number, dy: number) {
+          if (!placement || !source) return;
+          const ctx = cropContext(placement, source, slot);
+          // Display axes follow the crop, so undo the straighten to get
+          // back into image space before panning.
+          const th = (placement.straighten_deg * Math.PI) / 180;
+          const srcPerPx = (placement.crop.w * ctx.iw) / w;
+          const ix = (dx * Math.cos(th) - dy * Math.sin(th)) * srcPerPx;
+          const iy = (dx * Math.sin(th) + dy * Math.cos(th)) * srcPerPx;
+          props.onCropChange(
+            slot.id,
+            panBy(placement.crop, ctx, -ix / ctx.iw, -iy / ctx.ih),
+          );
+        }
 
         const quality =
           placement && source
@@ -84,11 +103,38 @@ export function SpreadView(props: SpreadViewProps) {
         return (
           <div
             key={slot.id}
+            role={interactive ? "button" : undefined}
+            tabIndex={interactive ? 0 : undefined}
+            aria-pressed={interactive ? selected : undefined}
+            aria-label={interactive
+              ? `${label ?? "Empty slot " + slot.id}, ${slot.w_mm} × ${slot.h_mm} mm`
+              : undefined}
+            draggable={movable}
+            onDragStart={(e) => {
+              if (!movable) return;
+              e.stopPropagation();
+              e.dataTransfer.effectAllowed = "move";
+              e.dataTransfer.setData("application/x-journal-spread", spread.id);
+              e.dataTransfer.setData("application/x-journal-slot", slot.id);
+            }}
+            onKeyDown={(e) => {
+              if (!interactive) return;
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                props.onSelectSlot(slot.id);
+              } else if (selected && placement && e.key.startsWith("Arrow")) {
+                e.preventDefault();
+                const step = e.shiftKey ? 12 : 3;
+                const dx = e.key === "ArrowRight" ? step : e.key === "ArrowLeft" ? -step : 0;
+                const dy = e.key === "ArrowDown" ? step : e.key === "ArrowUp" ? -step : 0;
+                pan(dx, dy);
+              }
+            }}
             className={[
               "slot",
               shape,
               source ? "filled" : "",
-              props.selectedSlotId === slot.id ? "selected" : "",
+              selected ? "selected" : "",
               dragOver === slot.id ? "over" : "",
             ]
               .filter(Boolean)
@@ -104,6 +150,8 @@ export function SpreadView(props: SpreadViewProps) {
             onClick={() => interactive && props.onSelectSlot(slot.id)}
             onDragOver={(e) => {
               if (!interactive) return;
+              const types = e.dataTransfer.types;
+              if (!types.includes("text/cutsheet-asset") && !types.includes("application/x-journal-slot")) return;
               e.preventDefault();
               setDragOver(slot.id);
             }}
@@ -114,10 +162,15 @@ export function SpreadView(props: SpreadViewProps) {
               setDragOver(null);
               const assetId = e.dataTransfer.getData("text/cutsheet-asset");
               if (assetId) props.onDropAsset(slot.id, assetId);
+              const fromPage = e.dataTransfer.getData("application/x-journal-spread");
+              const fromSlot = e.dataTransfer.getData("application/x-journal-slot");
+              if (fromPage && fromSlot && (fromPage !== spread.id || fromSlot !== slot.id)) {
+                props.onSwap?.(fromPage, fromSlot, slot.id);
+              }
             }}
             onPointerDown={(e) => {
-              if (!interactive || !placement || !source) return;
-              (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+              if (!interactive || movable || !placement || !source) return;
+              e.currentTarget.setPointerCapture(e.pointerId);
               drag.current = { slotId: slot.id, x: e.clientX, y: e.clientY };
             }}
             onPointerMove={(e) => {
@@ -128,17 +181,7 @@ export function SpreadView(props: SpreadViewProps) {
               if (dx === 0 && dy === 0) return;
               drag.current = { ...d, x: e.clientX, y: e.clientY };
 
-              const ctx = cropContext(placement, source, slot);
-              // Display axes follow the crop, so undo the straighten to get
-              // back into image space before panning.
-              const th = (placement.straighten_deg * Math.PI) / 180;
-              const srcPerPx = (placement.crop.w * ctx.iw) / w;
-              const ix = (dx * Math.cos(th) - dy * Math.sin(th)) * srcPerPx;
-              const iy = (dx * Math.sin(th) + dy * Math.cos(th)) * srcPerPx;
-              props.onCropChange(
-                slot.id,
-                panBy(placement.crop, ctx, -ix / ctx.iw, -iy / ctx.ih),
-              );
+              pan(dx, dy);
             }}
             onPointerUp={() => {
               drag.current = null;
@@ -147,7 +190,7 @@ export function SpreadView(props: SpreadViewProps) {
               drag.current = null;
             }}
             onWheel={(e) => {
-              if (!interactive || !placement || !source) return;
+              if (!interactive || !selected || !placement || !source) return;
               const ctx = cropContext(placement, source, slot);
               const factor = e.deltaY < 0 ? 1.08 : 1 / 1.08;
               props.onCropChange(slot.id, zoomBy(placement.crop, ctx, factor));
@@ -176,9 +219,7 @@ export function SpreadView(props: SpreadViewProps) {
               )
             )}
 
-            {interactive && props.labels.get(slot.id) && (
-              <span className="pid">{props.labels.get(slot.id)}</span>
-            )}
+            {interactive && label && <span className="pid">{label}</span>}
             {interactive && quality && (
               <span
                 className="qdot"

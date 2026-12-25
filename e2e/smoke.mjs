@@ -5,6 +5,7 @@
  * Run with the dev server up:  node e2e/smoke.mjs [url]
  */
 import { dismissTour, launch } from "./browser.mjs";
+import { checkStudio } from "./studioChecks.mjs";
 import { PDFDocument } from "pdf-lib";
 import { inflateSync } from "node:zlib";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -75,6 +76,7 @@ const run = async () => {
   // something else.
   await page.waitForSelector(".seg.modes button");
   await page.click('.seg.modes button:has-text("Journal")');
+  await page.getByRole("button", { name: "Layouts", exact: true }).click();
   await page.waitForSelector(".layouts button");
 
   // ---- pick a layout
@@ -136,6 +138,7 @@ const run = async () => {
   }
 
   // ---- picking a layout must ADD a spread, never re-flow the one you are on
+  await page.getByRole("button", { name: "Layouts", exact: true }).click();
   await page.click('.layouts button:has-text("Collage scatter")');
   await page.waitForSelector(".strip-item");
   const spreadCount = await page.locator(".strip-item").count();
@@ -149,6 +152,7 @@ const run = async () => {
   else fail(`original spread lost photos: ${kept} of 4 remain`);
 
   // ---- re-flowing to a smaller layout is deliberate, and asks first
+  await page.getByRole("button", { name: "Layouts", exact: true }).click();
   await page.click('.rail .seg button:has-text("Change spread 1")');
   await page.click('.layouts button:has-text("Two stacked")');
   await page.waitForSelector(".confirm");
@@ -165,6 +169,7 @@ const run = async () => {
   else fail(`cancel lost photos: ${afterCancel} of 4 remain`);
 
   // ---- put a photo on the second spread so the plan has two populated spreads
+  await page.getByRole("button", { name: "Photos", exact: true }).click();
   await page.locator(".strip-item").nth(1).click();
   await page.locator(".chip").nth(0).click();
   await page.locator(".spread-wrap .spread .slot").nth(0).click();
@@ -174,6 +179,7 @@ const run = async () => {
   await page.locator(".spread-wrap .spread .slot").nth(0).click();
   await page.locator('.rail.right button:has-text("Arch")').click();
   pass("arch shape applied to a slot");
+  await page.getByRole("button", { name: "Print sheets", exact: true }).click();
 
   // The app's own report tells us how many sheets to expect, which is not
   // "pages minus one" — the layout plan can run to several pages itself.
@@ -293,6 +299,7 @@ if (rulersFound === expectedSheets && expectedSheets > 0) {
   else pass("no console errors");
 
   writeFileSync(join(OUT, "sizes.json"), JSON.stringify([...sizes], null, 2));
+  await checkStudio(page, OUT);
   await browser.close();
 };
 
