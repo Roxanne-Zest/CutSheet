@@ -18,6 +18,10 @@ import { curveRingPath, curvesPath } from "./curves";
 
 const fmt = (v: number): string => String(Math.round(v * 1000) / 1000);
 
+/** Text for inside an XML element. Names can hold anything a person types. */
+const xmlText = (s: string): string =>
+  s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+
 /** One ring as an SVG path fragment, in whatever units it is already in. */
 export const ringPath = (ring: Ring): string => {
   if (ring.length < 3) return "";
@@ -66,7 +70,7 @@ export const toSvg = (o: ExportInput): string => {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
      width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}">
-  <title>${o.name} — ${APP_NAME} cut path</title>
+  <title>${xmlText(`${o.name} — ${APP_NAME} cut path`)}</title>
   <g id="artwork">${image}
   </g>
   <g id="cut" data-cut-path="true"
@@ -100,7 +104,7 @@ export const toCricutSvg = (o: ExportInput & { fill?: string }): string => {
     .join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
-  <title>${o.name} — cut lines, ${round(o.w_mm, 1)} x ${round(o.h_mm, 1)} mm</title>
+  <title>${xmlText(`${o.name} — cut lines, ${round(o.w_mm, 1)} x ${round(o.h_mm, 1)} mm`)}</title>
 ${paths}
 </svg>
 `;

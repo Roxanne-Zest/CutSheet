@@ -3,6 +3,8 @@
  *
  *   npm run licences     (after any change to dependencies)
  *
+ * With --print it writes to stdout instead, which is how the test compares it.
+ *
  * Optional packages are left out: pdfjs-dist's are Node-only canvas binaries
  * that never reach the browser.
  */
@@ -13,9 +15,20 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const saved = (file) => readFileSync(join(root, "scripts/licences", file), "utf8").trim();
 
+/** The comment block at the top of a source file, without its slashes. */
+const headerOf = (path) => {
+  const lines = readFileSync(join(root, path), "utf8").split("\n");
+  const start = lines.findIndex((l) => l.startsWith("//"));
+  const end = lines.findIndex((l, i) => i > start && !l.startsWith("//"));
+  return lines.slice(start, end).map((l) => l.replace(/^\/\/ ?/, "")).join("\n").trim();
+};
+
 /** Packages published without a licence file, or carrying code with its own notice. */
 const TEXT = {
   "clipper-lib": () => `Copyright Angus Johnson 2010-2017\nJavaScript translation by Timo\n\n${saved("boost-1.0.txt")}`,
+  // MIT at the root, but the compression code in lib/zlib is under Zlib.
+  pako: (own) =>
+    `${own}\n\nThe code in lib/zlib is under the Zlib licence:\n\n${headerOf("node_modules/pako/lib/zlib/deflate.js")}`,
   "pdf-lib": (own) =>
     `${own}\n\nIncludes code from pdfkit, Copyright (c) 2014 Devon Govett, and base64-arraybuffer, Copyright (c) 2012 Niklas von Hertzen, both under the MIT licence above.`,
 };
@@ -44,5 +57,10 @@ const list = Object.entries(lock)
   });
 
 const all = [...list, ...EMBEDDED].sort((a, b) => a.name.localeCompare(b.name, "en"));
-writeFileSync(join(root, "src/data/licences.json"), `${JSON.stringify(all, null, 2)}\n`);
-console.log(`${all.length} licences written`);
+const json = `${JSON.stringify(all, null, 2)}\n`;
+if (process.argv.includes("--print")) {
+  process.stdout.write(json);
+} else {
+  writeFileSync(join(root, "src/data/licences.json"), json);
+  console.log(`${all.length} licences written`);
+}

@@ -48,3 +48,4 @@ jobs:
       - run: npm run e2e:cutpath
       - run: npm run e2e:trip
       - run: npm run e2e:tour
+      - run: npm run e2e:licences

@@ -49,6 +49,7 @@ export default function App() {
    */
   const [touring, setTouring] = useState(false);
   const [showLicences, setShowLicences] = useState(false);
+  const licencesButton = useRef<HTMLButtonElement | null>(null);
   /**
    * The tool to hand back when the tour ends. The tour switches tools as it
    * goes and would otherwise abandon you on the last one it visited, which for
@@ -113,7 +114,7 @@ export default function App() {
         >
           Tour
         </button>
-        <button className="ghost" onClick={() => setShowLicences(true)}>
+        <button ref={licencesButton} className="ghost" onClick={() => setShowLicences(true)}>
           Licences
         </button>
       </header>
@@ -125,7 +126,14 @@ export default function App() {
         {mode === "cutpath" && <CutPathPanel />}
       </div>
 
-      {showLicences && <Licences onClose={() => setShowLicences(false)} />}
+      {showLicences && (
+        <Licences
+          onClose={() => {
+            setShowLicences(false);
+            licencesButton.current?.focus();
+          }}
+        />
+      )}
 
       {touring && (
         <Tour mode={mode} onGoToMode={setMode} onClose={endTour} />

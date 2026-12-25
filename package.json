@@ -16,7 +16,8 @@
     "e2e:scale": "node e2e/scale.mjs",
     "e2e:cutpath": "node e2e/cutpath.mjs",
     "e2e:trip": "node e2e/trip.mjs",
-    "e2e:tour": "node e2e/tour.mjs"
+    "e2e:tour": "node e2e/tour.mjs",
+    "e2e:licences": "node e2e/licences.mjs"
   },
   "dependencies": {
     "clipper-lib": "^6.4.2",
@@ -35,6 +36,7 @@
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.4",
+    "@xmldom/xmldom": "^0.9.12",
     "oxlint": "^1.75.0",
     "playwright": "^1.62.1",
     "typescript": "~6.0.2",

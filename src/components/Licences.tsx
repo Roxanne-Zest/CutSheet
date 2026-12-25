@@ -3,27 +3,30 @@ import { APP_NAME } from "../lib/app";
 
 type Licence = { name: string; version: string; licence: string; text: string };
 
-/** The third-party licences page. The texts load only when it is opened. */
+/**
+ * The third-party licences page. The texts load only when it is opened.
+ *
+ * Close and Escape both go through the browser's own `close` event, so
+ * `onClose` runs once the page behind is usable again and can take focus.
+ */
 export function Licences({ onClose }: { onClose: () => void }) {
   const ref = useRef<HTMLDialogElement | null>(null);
   const [list, setList] = useState<Licence[] | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    const dialog = ref.current;
-    dialog?.showModal();
+    if (!ref.current?.open) ref.current?.showModal();
     import("../data/licences.json").then(
       (m) => setList(m.default),
       () => setFailed(true),
     );
-    return () => dialog?.close();
   }, []);
 
   return (
-    <dialog ref={ref} className="licences" aria-labelledby="licences-title" onCancel={onClose}>
+    <dialog ref={ref} className="licences" aria-labelledby="licences-title" onClose={onClose}>
       <header>
         <h2 id="licences-title">Third-party licences</h2>
-        <button onClick={onClose}>Close</button>
+        <button onClick={() => ref.current?.close()}>Close</button>
       </header>
       <p className="hint">{APP_NAME} is built with this open-source software.</p>
       {failed && <p className="hint warn">Could not load the licences. Check your connection and reopen this page.</p>}
