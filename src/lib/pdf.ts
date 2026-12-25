@@ -6,7 +6,7 @@ import { APP_NAME } from "./app";
 import { A4, mmToPt } from "./units";
 import { contentArea, defaultPackOptions, pack, toPackUnits } from "./packer";
 import type { PackOptions, PackResult } from "./packer";
-import { effectiveGap, printedSize } from "./printItems";
+import { effectiveGap, labelsFitGap, printedSize } from "./printItems";
 import { rasterizeItem } from "./raster";
 import type { Source } from "./raster";
 import { rectSvgPath, shapeSvgPath } from "./pdfPaths";
@@ -155,7 +155,7 @@ const drawIdLabel = (
   box: PlacedBox,
   gap_mm: number,
 ): void => {
-  if (gap_mm >= 2.5) {
+  if (labelsFitGap(gap_mm)) {
     // There is a real gutter — put the label in it.
     d.text(label, box.x + 0.3, box.y - 0.7, font, 5, MUTED);
     return;

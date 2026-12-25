@@ -2,13 +2,13 @@ import { describe, it, expect } from "vitest";
 import type { PrintItem, Project } from "../types";
 import { DEFAULT_SETTINGS } from "../types";
 import { TEMPLATES, templateById } from "../data/templates";
-import { buildPrintItems } from "./printItems";
+import { buildPrintItems, labelsLandOnPhotos } from "./printItems";
 import { fillCrop } from "./geometry";
 import { generatePdf } from "./pdf";
 import type { RasterizeFn } from "./pdf";
 import type { Source } from "./raster";
 import { inspectPdf, tinyJpegBytes } from "./pdfInspect";
-import { A4 } from "./units";
+import { A4, mmToPt } from "./units";
 
 /**
  * S6 is the acceptance test for the product: print it, measure it. These read
@@ -309,5 +309,76 @@ describe("generate report", () => {
     expect(res.bytes.length).toBeGreaterThan(0);
     expect(pages).toHaveLength(1);
     expect(res.sheets).toBe(0);
+  });
+});
+
+describe("P-ID labels and the gap", () => {
+  type Box = { x0: number; y0: number; x1: number; y1: number };
+
+  /** Where each photo landed, in points, whichever way round it was drawn. */
+  const photoBoxes = (raw: string): Box[] =>
+    raw.split("q\n").filter((b) => /\/Image[-\w]* Do/.test(b)).map((b) => {
+      const [move, turn, size] = [...b.matchAll(/^(.+) cm$/gm)].map((m) =>
+        m[1].split(" ").map(Number),
+      );
+      const corners = [[0, 0], [size[0], 0], [0, size[3]], [size[0], size[3]]].map(([x, y]) => [
+        move[4] + x * turn[0] + y * turn[2],
+        move[5] + x * turn[1] + y * turn[3],
+      ]);
+      const xs = corners.map((c) => c[0]);
+      const ys = corners.map((c) => c[1]);
+      return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+    });
+
+  /** A box round each P-ID: 5 pt Helvetica, digits 0.72 em tall, 0.6 em wide. */
+  const labelBoxes = (raw: string): Box[] =>
+    [...raw.matchAll(/1 0 0 1 (\S+) (\S+) Tm\s+<([0-9A-F]+)>\s*Tj/gi)]
+      .map((m) => ({ x: Number(m[1]), y: Number(m[2]), s: Buffer.from(m[3], "hex").toString() }))
+      .filter((l) => /^P\d+$/.test(l.s))
+      .map((l) => ({ x0: l.x, y0: l.y, x1: l.x + l.s.length * 3, y1: l.y + 3.6 }));
+
+  const overlaps = (a: Box, b: Box) =>
+    a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+
+  const sheets = async (over: Partial<Project["settings"]>) => {
+    const settings = { ...DEFAULT_SETTINGS, allowRotate: true, ...over };
+    const items = Array.from({ length: 12 }, (_, i) =>
+      item(`P${i + 1}`, i % 3 ? 45 : 94, i % 3 ? 60 : 62),
+    );
+    const { res, pages } = await run(emptyProject({ settings }), items);
+    const raws = pages.slice(pages.length - res.sheets).map((p) => p.raw);
+    const labels = raws.flatMap((raw) =>
+      labelBoxes(raw).map((l) => photoBoxes(raw).some((p) => overlaps(l, p))),
+    );
+    return {
+      photos: raws.flatMap(photoBoxes).length,
+      labels: labels.length,
+      onPhotos: labels.filter(Boolean).length,
+      rotated: res.packResult.placements.some((p) => p.rotated),
+      warned: labelsLandOnPhotos(settings),
+    };
+  };
+
+  it("reads photo boxes back at the size they were asked for", async () => {
+    const settings = { ...DEFAULT_SETTINGS, allowRotate: false };
+    const { pages } = await run(emptyProject({ settings }), [item("P1", 54, 72)]);
+    const [box] = photoBoxes(pages[pages.length - 1].raw);
+    expect(box.x1 - box.x0).toBeCloseTo(mmToPt(54), 3);
+    expect(box.y1 - box.y0).toBeCloseTo(mmToPt(72), 3);
+  });
+
+  it.each([
+    [0, 0, 12], [1, 0, 12], [2, 0, 12], [3, 0, 0],
+    [2, 0.3, 12], [3, 0.3, 0],
+  ] as const)("at %d mm with %d mm bleed, %d of 12 land on a photo", async (gap_mm, bleed_mm, n) => {
+    const s = await sheets({ gap_mm, bleed_mm });
+    expect(s).toMatchObject({ photos: 12, labels: 12, onPhotos: n, warned: n > 0 });
+    expect(s.rotated).toBe(true);
+  });
+
+  it("prints none, and warns about none, with labels off", async () => {
+    expect(await sheets({ gap_mm: 0, idLabels: false })).toMatchObject({
+      labels: 0, onPhotos: 0, warned: false,
+    });
   });
 });

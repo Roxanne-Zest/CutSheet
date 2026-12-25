@@ -23,7 +23,7 @@ import {
   remapCropQuarter,
 } from "./lib/geometry";
 import type { CropContext } from "./lib/geometry";
-import { buildPrintItems, resolveShape } from "./lib/printItems";
+import { buildPrintItems, labelsLandOnPhotos, resolveShape } from "./lib/printItems";
 import { dropCount, formatChangeDrops, remapTemplate } from "./lib/layoutChange";
 import { generatePdf, packProject } from "./lib/pdf";
 import { loadSource, readImageMeta, graySquare } from "./lib/raster";
@@ -931,10 +931,10 @@ export function JournalApp() {
               Test it on paper before trusting it.
             </p>
           )}
-          {project.settings.gap_mm === 0 && project.settings.idLabels && (
-            <p className="hint">
-              With no gap the P-IDs sit in the corner of each photo. Add a 2 mm gap to
-              move them into the gutter.
+          {labelsLandOnPhotos(project.settings) && (
+            <p className="hint warn">
+              At this gap the P-ID numbers print on the corner of each photo. Choose a
+              3 mm gap to move them off the photos, or turn P-ID labels off.
             </p>
           )}
         </section>

@@ -175,6 +175,24 @@ const run = async () => {
   await page.locator('.rail.right button:has-text("Arch")').click();
   pass("arch shape applied to a slot");
 
+  // ---- the P-ID warning shows exactly while the numbers would hit a photo
+  const gapButton = (g) => page.locator(".rail.right .field", { hasText: "Gap between photos" })
+    .getByRole("button", { name: String(g), exact: true });
+  const idLabels = page.getByLabel("P-ID labels");
+  const warned = () => page.getByText("P-ID numbers print on the corner").isVisible();
+  const shown = [];
+  for (const g of [0, 1, 2, 3]) {
+    await gapButton(g).click();
+    shown.push(await warned());
+  }
+  await gapButton(0).click();
+  await idLabels.uncheck();
+  shown.push(await warned());
+  await idLabels.check();
+  if (shown.join() === "true,true,true,false,false") {
+    pass("P-ID warning shows at 0, 1 and 2 mm, and clears at 3 mm or with labels off");
+  } else fail(`P-ID warning at 0, 1, 2, 3 mm, then labels off: ${shown.join(", ")}`);
+
   // The app's own report tells us how many sheets to expect, which is not
   // "pages minus one" — the layout plan can run to several pages itself.
   const expectedSheets = Number(
