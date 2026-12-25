@@ -8,6 +8,7 @@ import { effectiveGap } from "../lib/printItems";
 import type { Source } from "../lib/raster";
 import { Icon } from "./Icon";
 import { SheetPreview } from "./SheetPreview";
+import { StudioDialog } from "./StudioDialog";
 import { SlotCanvas } from "./SlotCanvas";
 import "./printStudio.css";
 
@@ -19,6 +20,10 @@ type PrintStudioProps = {
   sources: Map<string, Source>;
   onSettings: (patch: Partial<OutputSettings>) => void;
   onLocate: (item: PrintItem) => void;
+  photoNames: Map<string, string>;
+  index: number;
+  onMove: (index: number) => void;
+  needsExport: boolean;
   onView: (view: "arrange" | "print" | "cut") => void;
   navigation: ReactNode;
   output: ReactNode;
@@ -182,10 +187,10 @@ export function PrintStudio(props: PrintStudioProps) {
   const { view, project, items, result, navigation, output, onView } = props;
   const { bleed_mm, gap_mm } = project.settings;
   const steps = useMemo(() => cutGuide(result, items, bleed_mm), [result, items, bleed_mm]);
-  // A changed pack invalidates the previous strip, even on a sheet with the same number.
-  const [cursor, setCursor] = useState({ result, index: 0 });
-  const index = cursor.result === result ? cursor.index : 0;
+  const { index, onMove } = props;
   const step = steps[index];
+  const [located, setLocated] = useState<PrintItem | null>(null);
+  const image = located && props.sources.get(located.assetId);
   const rail = useRef<HTMLElement>(null);
   const zoom = useRef<HTMLDialogElement>(null);
   const [enlarged, setEnlarged] = useState(false);
@@ -193,7 +198,7 @@ export function PrintStudio(props: PrintStudioProps) {
   useLayoutEffect(() => { rail.current?.scrollTo(0, 0); }, [view, index]);
   const move = (next: number) => {
     if (!steps[next]) return;
-    setCursor({ result, index: next });
+    onMove(next);
   };
   const goTo = (number: number) => move(steps.findIndex((s) => s.sheet.number === number));
   // Same threshold as drawIdLabel in the PDF renderer.
@@ -202,11 +207,12 @@ export function PrintStudio(props: PrintStudioProps) {
   const position = sheet && `Sheet ${sheet.number} of ${result.sheets}`;
   const preview = sheet && (
     <SheetPreview project={project} sources={props.sources} sheet={sheet}
-      step={view === "cut" ? step : undefined} onLocate={props.onLocate} labelsInGap={labelsInGap} />
+      step={view === "cut" ? step : undefined} onLocate={setLocated} labelsInGap={labelsInGap} />
   );
   return (
     <>
       <aside ref={rail} className="rail right studio-print-rail">
+        {props.needsExport && <p className="warn" role="status">Changes since your last PDF. Export again before cutting.</p>}
         {view === "cut" && step
           ? <CutControls {...props} step={step} index={index} total={steps.length} move={move} />
           : <PrintSettings {...props} labelsInGap={labelsInGap} />}
@@ -247,6 +253,22 @@ export function PrintStudio(props: PrintStudioProps) {
           </>
         )}
       </main>
+      {located && (
+        <StudioDialog title="Where it goes" onClose={() => setLocated(null)}>
+          <div className="print-check">
+            {image && <div className="located-photo">
+              <SlotCanvas source={image} {...located} w_px={220} h_px={220 * located.h_mm / located.w_mm} />
+            </div>}
+            <strong>{located.label} · Page {project.spreads.findIndex((s) => s.id === located.fromSpread) + 1}
+              {" · "}{located.w_mm} × {located.h_mm} mm</strong>
+            <p>{props.photoNames.get(located.assetId)}</p>
+            <div className="row wrap">
+              <button onClick={() => setLocated(null)}>Back to sheet</button>
+              <button className="primary grow" onClick={() => props.onLocate(located)}>Edit in journal</button>
+            </div>
+          </div>
+        </StudioDialog>
+      )}
     </>
   );
 }

@@ -10,6 +10,7 @@
  * Run with a server up:  node e2e/trip.mjs [url]
  */
 import { dismissTour, launch } from "./browser.mjs";
+import { checkArrangeFixes } from "./arrangeFixes.mjs";
 
 const URL_ = process.argv[2] ?? "http://localhost:5177/";
 
@@ -423,6 +424,7 @@ const run = async () => {
   if (errors.length) fail(`console errors: ${errors.join(" | ")}`);
   else pass("no console errors");
 
+  await checkArrangeFixes(browser, URL_);
   await browser.close();
   console.log(failures === 0 ? "\nAll trip checks passed." : `\n${failures} check(s) failed.`);
 };

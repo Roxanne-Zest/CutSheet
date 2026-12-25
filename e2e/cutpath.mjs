@@ -251,7 +251,7 @@ const run = async () => {
   const atTwo = await settled(page);
 
   // ---- The finished size is the number the user typed
-  await page.fill('input[aria-label="Finished width in millimetres"]', "96");
+  await page.fill('input[aria-label="Whole image width in millimetres"]', "96");
   const doubled = await settled(page);
   // The artwork doubles; the 2 mm border does not, so it is not simply 2x.
   const expected = (atTwo.w_mm - 4) * 2 + 4;
@@ -260,7 +260,7 @@ const run = async () => {
   } else {
     fail(`at 96 mm the path is ${doubled.w_mm} mm, expected about ${expected.toFixed(1)}`);
   }
-  await page.fill('input[aria-label="Finished width in millimetres"]', "48");
+  await page.fill('input[aria-label="Whole image width in millimetres"]', "48");
   await settled(page);
 
   // ---- P1: the tolerance is what strips the painted border
@@ -384,7 +384,7 @@ const run = async () => {
     beforeInk,
     { timeout: 30000 },
   );
-  await page.fill('input[aria-label="Finished width in millimetres"]', "180");
+  await page.fill('input[aria-label="Whole image width in millimetres"]', "180");
   const onPaper = await settled(page);
 
   const warned = await page.locator(".rail.right").innerText();
@@ -426,7 +426,7 @@ const run = async () => {
 
   // Hand the rest of the run the state it expects to start from.
   await page.click('.rail.right .seg button:has-text("Paper")');
-  await page.fill('input[aria-label="Finished width in millimetres"]', "48");
+  await page.fill('input[aria-label="Whole image width in millimetres"]', "48");
   await settled(page);
 
 
@@ -464,7 +464,7 @@ const run = async () => {
     beforeSheet,
     { timeout: 30000 },
   );
-  await page.fill('input[aria-label="Finished width in millimetres"]', "180");
+  await page.fill('input[aria-label="Whole image width in millimetres"]', "180");
   const six = await settled(page);
   if (six.stickers === 6) pass("six stickers on one sheet give six separate paths");
   else fail(`sheet of six traced as ${six.stickers} path(s)`);
@@ -486,7 +486,7 @@ const run = async () => {
   // no band to narrow. Rebuild one, which is where crowding can actually bite.
   await chooseTarget(page, "Rebuild the border");
   await setSlider(page, "Border", 2);
-  await page.fill('input[aria-label="Finished width in millimetres"]', "48");
+  await page.fill('input[aria-label="Whole image width in millimetres"]', "48");
   const welded = await settled(page);
   if (welded.stickers === 6) {
     pass(`a one-sticker width no longer welds the sheet: still ${welded.stickers} paths`);
@@ -507,7 +507,7 @@ const run = async () => {
   if (!/meant to be one sticker/i.test(said)) pass("a merely tight sheet does not accuse the width");
   else fail(`the width was questioned at a plausible 2.2 mm spacing: ${said}`);
 
-  await page.fill('input[aria-label="Finished width in millimetres"]', "15");
+  await page.fill('input[aria-label="Whole image width in millimetres"]', "15");
   const tiny = await settled(page);
   const saidTiny = (await page.locator("p.warn").allInnerTexts()).join(" ");
   if (/meant to be one sticker/i.test(saidTiny)) {
@@ -517,13 +517,13 @@ const run = async () => {
   }
 
   await chooseTarget(page, "Auto");
-  await page.fill('input[aria-label="Finished width in millimetres"]', "180");
+  await page.fill('input[aria-label="Whole image width in millimetres"]', "180");
   await settled(page);
 
   // Typing a width, rather than filling it in one go. Clearing the box used to
   // put a 1 back on the first keystroke, so the 1 you were deleting reappeared
   // as fast as you deleted it and 210 was unreachable.
-  const widthBox = page.locator('input[aria-label="Finished width in millimetres"]');
+  const widthBox = page.locator('input[aria-label="Whole image width in millimetres"]');
   await widthBox.click();
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.press("Backspace");
@@ -550,7 +550,7 @@ const run = async () => {
   // ---- the cut path is drawn where you can see it
 
 
-  await page.fill('input[aria-label="Finished width in millimetres"]', "180");
+  await page.fill('input[aria-label="Whole image width in millimetres"]', "180");
   await settled(page);
 
   // The caption promises cyan is the cut path, so there has to be cyan. It

@@ -75,9 +75,12 @@ export async function checkStudio(page, out) {
   assert.equal(await page.locator(".sheet-photo").count(), 12);
   await capture("print");
   await page.locator(".sheet-photo").first().click();
+  await click("Edit in journal");
   await page.waitForSelector(".studio-inspector");
   await click("Print sheets");
-  const [download] = await Promise.all([page.waitForEvent("download"), click("Print PDF")]);
+  await click("Print PDF");
+  await page.getByRole("dialog", { name: "Before you print" }).waitFor();
+  const [download] = await Promise.all([page.waitForEvent("download"), click("Download PDF")]);
   const pdf = await PDFDocument.load(await readFile(await download.path()));
   const last = pdf.getPageCount();
   await page.getByText(`Print page ${last} on photo paper at 100%`, { exact: false }).waitFor();

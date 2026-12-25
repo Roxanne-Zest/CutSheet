@@ -9,6 +9,7 @@
  * Run with a server up:  node e2e/scale.mjs [url]
  */
 import { dismissTour, launch } from "./browser.mjs";
+import { checkStickerFixes } from "./stickerFixes.mjs";
 import { PDFDocument } from "pdf-lib";
 import { inflateSync } from "node:zlib";
 import { mkdirSync } from "node:fs";
@@ -455,6 +456,7 @@ const run = async () => {
   if (errors.length) fail(`console errors: ${errors.slice(0, 5).join(" | ")}`);
   else pass("no console errors");
 
+  await checkStickerFixes(browser, URL_);
   await browser.close();
   console.log(failures === 0 ? "\nall scale-tool checks passed" : `\n${failures} check(s) failed`);
 };

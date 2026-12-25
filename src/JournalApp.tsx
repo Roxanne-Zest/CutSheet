@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import type {
   Asset,
   OutputSettings,
@@ -31,6 +31,8 @@ import { SIG_SIZE, signatureOf } from "./lib/dedupe";
 import type { ArrangeReport } from "./lib/autoLayout";
 import type { Source } from "./lib/raster";
 import * as db from "./lib/db";
+import { useProjectSave } from "./lib/useProjectSave";
+import { PrintCheck } from "./components/PrintCheck";
 import { APP_SLUG } from "./lib/app";
 import { uid } from "./lib/id";
 import { PhotoTray } from "./components/PhotoTray";
@@ -56,7 +58,7 @@ const newProject = (): Project => ({
   formatId: "a5",
   spreads: [],
   settings: { ...DEFAULT_SETTINGS },
-  updatedAt: Date.now(),
+  updatedAt: 0,
 });
 
 /**
@@ -91,16 +93,21 @@ type JournalProps = {
 type View = "arrange" | "print" | "cut";
 
 export function JournalApp(props: JournalProps) {
-  const [sample, setSample] = useState(false);
+  const [session, setSession] = useState<"saved" | "sample" | File[]>("saved");
+  const sample = session === "sample";
   return (
-    <Editor key={sample ? "sample" : "saved"} {...props}
-      sample={sample} onSample={setSample} />
+    <Editor key={sample ? "sample" : "saved"} {...props} sample={sample}
+      initialFiles={Array.isArray(session) ? session : null}
+      onStart={(files) => setSession(Array.from(files))}
+      onSample={(open) => setSession(open ? "sample" : "saved")} />
   );
 }
 
-function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample }: JournalProps & {
+function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initialFiles, onStart }: JournalProps & {
   sample: boolean;
   onSample: (open: boolean) => void;
+  initialFiles: File[] | null;
+  onStart: (files: FileList) => void;
 }) {
   const [history, dispatch] = useReducer(editHistory, emptyHistory);
   const project = history.current;
@@ -109,18 +116,27 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample }: Journ
   const [view, setView] = useState<View>("arrange");
   const [overview, setOverview] = useState(false);
   const [panel, setPanel] = useState<"photos" | "layouts">("photos");
-  const [dialog, setDialog] = useState<"project" | "trip" | "delete" | null>(null);
+  const [dialog, setDialog] = useState<"project" | "trip" | "delete" | "proof" | null>(null);
   const [swapping, setSwapping] = useState<SlotRef | null>(null);
-  const [ready, setReady] = useState<{ project: Project; first: number; last: number } | null>(null);
+  const [ready, setReady] = useState<{ project: Project; first: number; last: number; visible: boolean } | null>(null);
+  const [cutPosition, setCutPosition] = useState<{ project: Project; index: number } | null>(null);
+  const [printerChecked, setPrinterChecked] = useState(false);
+  const [justAddedIds, setJustAddedIds] = useState<string[] | null>(null);
+  const needsExport = !!ready && ready.project !== project;
+  const exportJob = useRef<AbortController | null>(null);
   const [otherProjects, setOtherProjects] = useState<Project[]>([]);
   const [removing, setRemoving] = useState<Asset | null>(null);
   const [reading, setReading] = useState(false);
   const rail = useRef<HTMLElement>(null);
   const [drawer, setDrawer] = useState(false);
   const showPanel = (next: "photos" | "layouts") => {
+    setSlotId(null);
     setPanel(next);
     setDrawer(true);
     rail.current?.scrollTo(0, 0);
+    requestAnimationFrame(() => {
+      rail.current?.querySelector<HTMLButtonElement>(".rail-tabs .active")?.focus({ preventScroll: true });
+    });
   };
   const [assets, setAssets] = useState<Asset[]>([]);
   const [sources, setSources] = useState<Map<string, Source>>(new Map());
@@ -140,7 +156,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample }: Journ
   const [pending, setPending] = useState<PendingChange | null>(null);
   /** The spreads as they were before the last arrange, for Undo. */
   const [beforeArrange, setBeforeArrange] = useState<Spread[] | null>(null);
-  const saveTimer = useRef<number | null>(null);
+  const saves = useProjectSave(project, sample, assets, setError);
 
   // A sample gets its own editor session and never touches the saved project.
   useEffect(() => {
@@ -150,7 +166,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample }: Journ
       const data = sample
         ? await sampleJournal(signal)
         : await Promise.all([db.loadProjects(), db.loadAssets()]).then(([projects, assets]) =>
-            ({ project: projects[0] ?? newProject(), assets }));
+            ({ project: initialFiles ? newProject() : db.lastProject(projects) ?? newProject(), assets }));
       if (signal.aborted) return;
       const loaded = data.project;
       setAssets(data.assets);
@@ -165,7 +181,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample }: Journ
         : "Couldn’t open your saved projects. Check that browser storage is available.");
     });
     return () => controller.abort();
-  }, [sample]);
+  }, [sample, initialFiles]);
 
   // ---- decode photos once each
   useEffect(() => {
@@ -211,7 +227,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample }: Journ
           const gray = graySquare(src.bitmap, src.w_px, src.h_px);
           if (gray.length === 0) continue;
           const next = { ...a, ...signatureOf(gray, SIG_SIZE, SIG_SIZE) };
-          await db.saveAsset(next);
+          await db.updateAsset(next);
           signed.push(next);
         } catch {
           // Unsignable is not an error: it simply never counts as a duplicate.
@@ -227,21 +243,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample }: Journ
     };
   }, [assets, sources, sample]);
 
-  // Save only the user's journal. A sample may be edited and exported in memory.
-  useEffect(() => {
-    if (!project || sample) return;
-    const save = () => {
-      void db.saveProject(project).catch(() => {
-        setError("Couldn’t save this journal. Check available browser storage before closing.");
-      });
-    };
-    saveTimer.current = window.setTimeout(save, 400);
-    window.addEventListener("pagehide", save);
-    return () => {
-      if (saveTimer.current) window.clearTimeout(saveTimer.current);
-      window.removeEventListener("pagehide", save);
-    };
-  }, [project, sample]);
+  useEffect(() => () => exportJob.current?.abort(), []);
 
   /** Pixel dimensions by asset id — available as soon as a photo is added. */
   const dims = useMemo(() => {
@@ -291,6 +293,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample }: Journ
     setPending(null);
   }, [spreadId]);
 
+  const photoNames = useMemo(() => new Map(assets.map((a) => [a.id, a.name])), [assets]);
   const items = useMemo(() => (project ? buildPrintItems(project) : []), [project]);
 
   const packed = useMemo(
@@ -353,6 +356,10 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample }: Journ
   };
 
   const navigate = (next: View) => {
+    if (next === "cut" && needsExport) {
+      setDialog("proof");
+      return;
+    }
     setView(next);
     setSwapping(null);
     setDrawer(false);
@@ -369,6 +376,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample }: Journ
     setPending(null);
     showPage(next.spreads.find((s) => s.id === spreadId)?.id ?? next.spreads[0]?.id ?? null);
     if (!buildPrintItems(next).length) navigate("arrange");
+    else if (view === "cut") navigate("print");
   };
 
   const doneWithLayout = () => {
@@ -404,6 +412,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample }: Journ
     }));
     if (made.length === 0) return;
 
+    setJustAddedIds(null);
     setBeforeArrange(project.spreads);
     setDialog(null);
     doneWithLayout();
@@ -568,8 +577,8 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample }: Journ
     }));
   };
 
-  const addPhotos = async (files: FileList) => {
-    if (reading) return;
+  const addPhotos = async (files: FileList | File[]) => {
+    if (reading || sample) return;
     setReading(true);
     setError(null);
     const added: Asset[] = [];
@@ -587,13 +596,14 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample }: Journ
           ...size,
           ...when,
         };
-        if (!sample) await db.saveAsset(asset);
+        await db.saveAsset(asset);
         added.push(asset);
       } catch {
         setError(`Could not add ${file.name}. Check the file type and available storage.`);
       }
     }
     if (added.length) {
+      setJustAddedIds(added.map((a) => a.id));
       setAssets((a) => [...a, ...added]);
       setPanel("photos");
       setDrawer(false);
@@ -602,10 +612,21 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample }: Journ
     setReading(false);
   };
 
+  // Choose files before leaving the sample. Cancelling the picker leaves the
+  // sample in place. A successful selection starts a separate saved journal.
+  const importSelection = useEffectEvent((files: File[]) => void addPhotos(files));
+  const started = useRef(false);
+  useEffect(() => {
+    if (!project || !initialFiles || started.current) return;
+    started.current = true;
+    importSelection(initialFiles);
+  }, [initialFiles, project]);
+
   const removePhoto = async (id: string) => {
     setRemoving(null);
     if (!sample && project) {
-      const retained = await db.removeFromTray([id], project.id);
+      const retained = await saves.remove([id]);
+      if (!retained) return;
       if (retained.size) {
         setError("This photo is used in another journal. Remove it from those pages first.");
         return;
@@ -616,6 +637,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample }: Journ
     // Undoing back to a spread that still points at a deleted photo would put
     // an empty slot on the page and call it the old arrangement.
     setBeforeArrange(null);
+    setJustAddedIds((ids) => ids?.filter((other) => other !== id) ?? null);
     setAssets((a) => a.filter((x) => x.id !== id));
     setSources((s) => {
       const next = new Map(s);
@@ -643,7 +665,9 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample }: Journ
    */
   const clearPhotos = async () => {
     if (!project) return;
-    const retained = sample ? new Set<string>() : await db.removeFromTray(assets.map((a) => a.id), project.id);
+    const retained = sample ? new Set<string>() : await saves.remove(assets.map((a) => a.id), true);
+    if (!retained) return;
+    setJustAddedIds(null);
     if (retained.size) setError("Photos used in other journals were kept in the tray.");
     setSwapping(null);
     setAssets((list) => list.filter((a) => retained.has(a.id)));
@@ -655,19 +679,40 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample }: Journ
     });
   };
 
+  const closeProof = () => {
+    exportJob.current?.abort();
+    exportJob.current = null;
+    setBusy(null);
+    setDialog(null);
+  };
+
   const generate = async () => {
-    if (!project) return;
+    if (!project || !packed || !canPrint || exportJob.current) return;
+    const job = new AbortController();
+    exportJob.current = job;
     setError(null);
-    setReady(null);
     setBusy({ done: 0, total: 1, label: "Starting" });
     try {
       const res = await generatePdf({
         project,
         items,
         sources,
-        onProgress: (done, total, label) => setBusy({ done, total, label }),
+        onProgress: (done, total, label) => {
+          job.signal.throwIfAborted();
+          setBusy({ done, total, label });
+        },
       });
-      setReady({ project, first: res.planSheets + 1, last: res.planSheets + res.sheets });
+      if (job.signal.aborted) return;
+      if (res.unplaceable.length || res.sheets !== packed.sheets ||
+          res.packResult.placements.length !== packed.placements.length ||
+          res.packResult.placements.some((print, i) => {
+            const preview = packed.placements[i];
+            return print.itemId !== preview.itemId || print.copy !== preview.copy ||
+              print.sheet !== preview.sheet || print.rotated !== preview.rotated ||
+              print.x_mm !== preview.x_mm || print.y_mm !== preview.y_mm;
+          })) {
+        throw new Error("The PDF didn’t match the preview. Check the print settings and try again.");
+      }
       const blob = new Blob([res.bytes as BlobPart], { type: "application/pdf" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -675,17 +720,11 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample }: Journ
       a.download = `${(project.name || APP_SLUG).replace(/[^\w-]+/g, "-")}.pdf`;
       a.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 30000);
-      if (res.unplaceable.length) {
-        setError(
-          `${res.unplaceable.length} photo(s) are larger than one A4 sheet and were left out: ${res.unplaceable
-            .map((i) => i.label)
-            .join(", ")}.`,
-        );
-      }
+      setReady({ project, first: res.planSheets + 1, last: res.planSheets + res.sheets, visible: true });
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not build the PDF.");
+      if (!job.signal.aborted) setError(e instanceof Error ? e.message : "Could not build the PDF.");
     } finally {
-      setBusy(null);
+      if (exportJob.current === job) closeProof();
     }
   };
 
@@ -734,10 +773,11 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample }: Journ
   };
   const switchProject = async (next: Project) => {
     try {
-      await db.saveProject(project);
+      if (!(await saves.flush())) { closeDialog(); return; }
       dispatch({ kind: "reset", change: {
         ...next, settings: { ...DEFAULT_SETTINGS, ...next.settings },
       } });
+      setJustAddedIds(null);
       showPage(next.spreads[0]?.id ?? null);
       setBeforeArrange(null);
       setOverview(false);
@@ -758,7 +798,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample }: Journ
     if (reading) return;
     if (!sample) {
       try {
-        await db.saveProject(project);
+        if (!(await saves.flush())) { closeDialog(); return; }
       } catch {
         setError("Couldn’t save your work before opening the sample. Check your storage.");
         closeDialog();
@@ -785,6 +825,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample }: Journ
   const count = packed?.sheets ?? 0;
   const notReady = items.some((item) => !sources.has(item.assetId));
   const canPrint = !!count && !busy && !notReady && !packed?.unplaceable.length;
+  const reviewPrint = () => setDialog("proof");
   const navigation = (
     <nav className="studio-nav" aria-label="Journal workflow">
       {(["arrange", "print", "cut"] as const).map((step, index) => (
@@ -809,7 +850,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample }: Journ
       {notReady && <p role="status">Waiting for all the photos to load.</p>}
       {!!packed?.unplaceable.length && <p className="warn">Some prints are too large for A4.</p>}
       {sample && <p className="hint">The sample images are small and may print softly.</p>}
-      <button className="primary" disabled={!canPrint} onClick={() => void generate()}>
+      <button className="primary" disabled={!canPrint} onClick={reviewPrint}>
         <Icon name="download" /> Generate A4 PDF
       </button>
     </div>
@@ -960,7 +1001,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample }: Journ
           onClick={() => travel("redo")}><Icon name="redo" /></button>
         <button className="primary" data-tour="journal-output"
           disabled={view === "arrange" ? !count : !canPrint}
-          onClick={() => view === "arrange" ? navigate("print") : void generate()}>
+          onClick={() => view === "arrange" ? navigate("print") : reviewPrint()}>
           {view === "arrange" ? "Print preview" : "Print PDF"}
           <Icon name={view === "arrange" ? "next" : "download"} />
         </button>
@@ -984,12 +1025,13 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample }: Journ
             </div>
             <section hidden={panel !== "photos"} className="studio-tray">
               <h2>Your photos <span>{assets.length}</span></h2>
-              {sample && <p className="hint">This is a practice journal. Photos you add here disappear when you leave the sample.</p>}
+              {sample && <p className="hint">Choose your own photos to start a new saved journal. Your existing journals stay in this browser.</p>}
               <PhotoTray
                 assets={assets}
                 selectedId={assetId}
                 worstSlotMm={worstSlot}
-                onAdd={(f) => void addPhotos(f)}
+                addLabel={sample ? "Start with my photos" : "Add photos"}
+                onAdd={sample ? onStart : (f) => void addPhotos(f)}
                 onSelect={(id) => {
                   setAssetId(id);
                   setSlotId(null);
@@ -1013,7 +1055,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample }: Journ
                 <Icon name="magic" /> Arrange a trip
               </button>
               {sample ? <button className="ghost" onClick={() => void openSample()}>Back to my journal</button>
-                : <small><Icon name="lock" size={14} /> Saved in this browser</small>}
+                : <small><Icon name="lock" size={14} /> {saves.status}</small>}
             </div>
           </aside>
           <main className="studio-stage">
@@ -1081,7 +1123,10 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample }: Journ
           {inspector}
         </>
       ) : packed && (
-        <PrintStudio view={view} project={project} items={items} result={packed}
+        <PrintStudio view={view} project={project} photoNames={photoNames} items={items} result={packed}
+          index={cutPosition?.project === project ? cutPosition.index : 0}
+          onMove={(index) => setCutPosition({ project, index })}
+          needsExport={needsExport}
           sources={sources} onSettings={patchSettings} navigation={navigation} output={output}
           onView={navigate}
           onLocate={(item) => {
@@ -1091,6 +1136,12 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample }: Journ
             setSlotId(item.fromSlot);
           }}
         />
+      )}
+      {active && dialog === "proof" && (
+        <PrintCheck items={items} sizes={dims} sheets={count} settings={project.settings}
+          busy={busy} changed={needsExport} canPrint={canPrint}
+          checked={printerChecked} onChecked={setPrinterChecked}
+          onClose={closeProof} onCheck={onPrinterCheck} onGenerate={() => void generate()} />
       )}
       {active && dialog === "trip" &&
         <StudioDialog title="Arrange a trip" onClose={closeDialog}>
@@ -1103,7 +1154,8 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample }: Journ
           </label>}
           <TripArranger
             assets={assets}
-            orderedIds={items.map((item) => item.assetId)}
+            items={items}
+            justAddedIds={justAddedIds}
             placedIds={placedIds}
             templates={templates}
             formatName={format.name}
@@ -1153,15 +1205,28 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample }: Journ
           <button onClick={() => void openSample()} disabled={reading}>
             {sample ? "Back to my journal" : "Try the Amalfi Coast sample"}
           </button>
-          <p className="hint">Sample edits are temporary. They never change your saved journal.</p>
+          <p className="hint">Sample edits are temporary. Your own photos go into a separate saved journal.</p>
         </StudioDialog>}
-      {(busy || reading || error || ready?.project === project) && (
+      {saves.conflict ? (
+        <div className="studio-status" role="alert">
+          <span>This journal changed in another tab. Keep these edits in a separate journal. {error}</span>
+          <button onClick={async () => {
+            const copy = await saves.saveCopy();
+            if (copy) {
+              setError(null);
+              dispatch({ kind: "reset", change: copy });
+              setBeforeArrange(null);
+              setReady(null);
+            }
+          }}>Save a copy</button>
+        </div>
+      ) : (reading || error || (ready?.visible && ready.project === project)) && (
         <div className="studio-status" role="status">
-          {busy ? busy.label : reading ? "Adding photos…" : error ||
+          {reading ? "Adding photos…" : error ||
             (ready && <>PDF ready. Print {ready.first === ready.last
               ? `page ${ready.first}` : `pages ${ready.first}–${ready.last}`} on photo paper at 100%.
               The layout plan comes first.</>)}
-          {!busy && !reading && <button onClick={() => { setReady(null); setError(null); }} aria-label="Dismiss">
+          {!reading && <button onClick={() => { setReady((r) => r && { ...r, visible: false }); setError(null); }} aria-label="Dismiss">
             <Icon name="close" />
           </button>}
         </div>
