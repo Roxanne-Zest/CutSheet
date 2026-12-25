@@ -128,7 +128,7 @@ export function MeasureCanvas({
     canvas.height = size.h * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    ctx.fillStyle = "#14161a";
+    ctx.fillStyle = "#e6eff9";
     ctx.fillRect(0, 0, size.w, size.h);
 
     ctx.save();
@@ -153,17 +153,17 @@ export function MeasureCanvas({
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);
     ctx.stroke();
-    ctx.strokeStyle = "#d8a657";
+    ctx.strokeStyle = "#d20961";
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
     for (const [key, p] of [["a", a], ["b", b]] as Array<["a" | "b", Pt]>) {
       ctx.beginPath();
       ctx.arc(p.x, p.y, HANDLE_PX, 0, Math.PI * 2);
-      ctx.fillStyle = selected === key ? "#d8a657" : "rgba(20,22,26,0.85)";
+      ctx.fillStyle = selected === key ? "#d20961" : "rgba(20,22,26,0.85)";
       ctx.fill();
       ctx.lineWidth = 2;
-      ctx.strokeStyle = "#d8a657";
+      ctx.strokeStyle = "#d20961";
       ctx.stroke();
       // Crosshair, so the handle does not hide the pixel it is sitting on.
       ctx.beginPath();
@@ -172,7 +172,7 @@ export function MeasureCanvas({
       ctx.moveTo(p.x, p.y - HANDLE_PX - 5);
       ctx.lineTo(p.x, p.y + HANDLE_PX + 5);
       ctx.lineWidth = 1;
-      ctx.strokeStyle = "rgba(216,166,87,0.7)";
+      ctx.strokeStyle = "rgba(210,9,97,0.7)";
       ctx.stroke();
     }
   }, [bitmap, w_px, h_px, line, size, view, selected, toScreen]);
@@ -202,7 +202,7 @@ export function MeasureCanvas({
       LOUPE_PX,
       LOUPE_PX,
     );
-    ctx.strokeStyle = "#d8a657";
+    ctx.strokeStyle = "#d20961";
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(0, LOUPE_PX / 2);

@@ -31,6 +31,12 @@ export function Licences({ onClose }: { onClose: () => void }) {
       <p className="hint">{APP_NAME} is built with this open-source software.</p>
       {failed && <p className="hint warn">Could not load the licences. Check your connection and reopen this page.</p>}
       {!list && !failed && <p className="hint">Loading…</p>}
+      <details>
+        <summary>Typefaces <span>SIL Open Font Licence</span></summary>
+        <p>Read the local notices for <a href="/fonts/dm-sans-OFL.txt" target="_blank" rel="noreferrer">DM Sans</a>,{" "}
+          <a href="/fonts/fraunces-OFL.txt" target="_blank" rel="noreferrer">Fraunces</a> and{" "}
+          <a href="/fonts/caveat-OFL.txt" target="_blank" rel="noreferrer">Caveat</a>.</p>
+      </details>
       {list?.map((l) => (
         <details key={l.name}>
           <summary>

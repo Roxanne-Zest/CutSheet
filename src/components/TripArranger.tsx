@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { Asset, Template } from "../types";
-import { arrangeTrip, dayCount, DEFAULT_ARRANGE, orderForTrip } from "../lib/autoLayout";
+import { arrangeTrip, DEFAULT_ARRANGE } from "../lib/autoLayout";
 import type { ArrangeOptions, ArrangeReport, TripPhoto } from "../lib/autoLayout";
 
 /**
@@ -13,10 +13,11 @@ import type { ArrangeOptions, ArrangeReport, TripPhoto } from "../lib/autoLayout
  * the project back exactly as it was.
  */
 
-const MAX_CHOICES = [2, 4, 6, 8] as const;
+const MAX_CHOICES = [1, 2, 3, 4, 5, 6, 7, 8] as const;
 
 export type TripArrangerProps = {
   assets: Asset[];
+  orderedIds?: string[];
   /** Assets already sitting in a slot somewhere, which are left alone. */
   placedIds: Set<string>;
   templates: Template[];
@@ -43,8 +44,9 @@ const ORDER_NOTE: Record<ArrangeReport["ordering"], string> = {
   "capture time": "In the order they were taken, read from the photos themselves.",
   "file date":
     "In file-date order — these photos carry no capture time, so this is when the files were last written. Check the first spread reads right.",
-  "file name":
-    "In file-name order — none of these photos carry a date, so there is nothing better to go on.",
+  "file name": "Sorted by file name, with IMG_2 before IMG_10.",
+  "current order": "Follows the journal, then the remaining photos in the tray. Each photo appears once.",
+  "reverse order": "Reverses the journal and remaining tray photos together. Each photo appears once.",
 };
 
 export function TripArranger(props: TripArrangerProps) {
@@ -60,12 +62,13 @@ export function TripArranger(props: TripArrangerProps) {
   // Cheap enough to re-plan on every keystroke, so the button can be honest
   // about what it is going to do.
   const report = useMemo(
-    () => arrangeTrip(photos, props.templates, options),
-    [photos, props.templates, options],
+    () => arrangeTrip(photos, props.templates, { ...options, orderedIds: props.orderedIds }),
+    [photos, props.templates, options, props.orderedIds],
   );
 
-  const days = useMemo(() => dayCount(photos), [photos]);
-  const first = useMemo(() => orderForTrip(photos)[0], [photos]);
+  const { days } = report;
+  const first = photos.find((p) => p.id === report.spreads[0]?.photoIds[0]);
+  const order = options.order ?? "time";
 
   const set = (patch: Partial<ArrangeOptions>) => {
     setOptions((o) => ({ ...o, ...patch }));
@@ -102,45 +105,49 @@ export function TripArranger(props: TripArrangerProps) {
               }}
               title="Every photo, replacing the spreads you have"
             >
-              Start over
+              All photos
             </button>
           </div>
 
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={options.newSpreadEachDay}
-              onChange={(e) => set({ newSpreadEachDay: e.target.checked })}
-            />
-            New spread each day
+          <label className="field">
+            Photo order
+            <select value={order} onChange={(e) => set({ order: e.target.value as ArrangeOptions["order"] })}>
+              <option value="time">Date taken or file date</option>
+              <option value="keep">Keep my current order</option>
+              <option value="name">File name</option>
+              <option value="reverse">Reverse current order</option>
+            </select>
           </label>
 
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={options.skipDuplicates}
-              onChange={(e) => set({ skipDuplicates: e.target.checked })}
-            />
-            One photo per burst
-          </label>
+          {order === "time" ? (
+            <>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={options.newSpreadEachDay}
+                  onChange={(e) => set({ newSpreadEachDay: e.target.checked })}
+                />
+                New spread each day
+              </label>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={options.skipDuplicates}
+                  onChange={(e) => set({ skipDuplicates: e.target.checked })}
+                />
+                One photo per burst
+              </label>
+            </>
+          ) : (
+            <p className="hint">Choose date order to split by day or keep one photo per burst.</p>
+          )}
 
-          <div className="field">
-            <span>
-              <span>Most photos per spread</span>
-              <span>{options.maxPerSpread}</span>
-            </span>
-            <div className="seg">
-              {MAX_CHOICES.map((n) => (
-                <button
-                  key={n}
-                  className={options.maxPerSpread === n ? "active" : ""}
-                  onClick={() => set({ maxPerSpread: n })}
-                >
-                  {n}
-                </button>
-              ))}
-            </div>
-          </div>
+          <label className="field">
+            Maximum photos per spread
+            <select value={options.maxPerSpread} onChange={(e) => set({ maxPerSpread: Number(e.target.value) })}>
+              {MAX_CHOICES.map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+          </label>
 
           <div className="report">
             <div>

@@ -1,89 +1,132 @@
-import type { PrintItem } from "../types";
-import type { PackResult } from "../lib/packer";
-import { A4 } from "../lib/units";
-import { printedSize } from "../lib/printItems";
+import { useEffect, useRef } from "react";
+import type { PrintItem, Project } from "../types";
+import type { CutStep, GuidePrint, GuideSheet } from "../lib/cutGuide";
+import { drawCropped } from "../lib/raster";
+import type { Source } from "../lib/raster";
+import { shapeSvgPath } from "../lib/pdfPaths";
+import { A4, ptToMm } from "../lib/units";
+import { PRINT_AT_100, RULER_CHECK } from "../lib/pdfDraw";
 
-/** A quick look at how the packer filled the sheets, before you commit to paper. */
-export function SheetPreview({
-  result,
-  items,
-  bleed_mm,
-  scale = 0.55,
-}: {
-  result: PackResult;
-  items: PrintItem[];
-  bleed_mm: number;
-  scale?: number;
-}) {
-  const byId = new Map(items.map((i) => [i.id, i]));
-  const sheets = Array.from({ length: result.sheets }, (_, i) => i + 1);
+const { w_mm: width, h_mm: height } = A4;
 
+// Bounded screen resolution. The PDF rasteriser chooses its own print resolution.
+const PX_PER_MM = 6;
+
+function PrintCanvas({ item, source, bleed }: { item: PrintItem; source: Source; bleed: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const w = item.w_mm * PX_PER_MM;
+  const h = item.h_mm * PX_PER_MM;
+  const edge = PX_PER_MM * bleed;
+  useEffect(() => {
+    const ctx = ref.current?.getContext("2d");
+    if (!ctx) return;
+    drawCropped(ctx, source, { ...item, outW: w, outH: h, bleedPx: edge });
+  }, [item, source, w, h, edge]);
+  return <canvas ref={ref} width={Math.round(w + edge * 2)} height={Math.round(h + edge * 2)} />;
+}
+
+function CropMarks({ sheet }: { sheet: GuideSheet }) {
   return (
-    <div className="row wrap" style={{ gap: 10 }}>
-      {sheets.map((n) => (
-        <div key={n} style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-          <svg
-            width={A4.w_mm * scale}
-            height={A4.h_mm * scale}
-            viewBox={`0 0 ${A4.w_mm} ${A4.h_mm}`}
-            style={{ background: "var(--paper)", borderRadius: 2 }}
-          >
-            <rect
-              x={result.area.x}
-              y={result.area.y}
-              width={result.area.w}
-              height={result.area.h}
-              fill="none"
-              stroke="#d8d5cf"
-              strokeWidth={0.4}
-            />
-            {result.placements
-              .filter((p) => p.sheet === n)
-              .map((p) => {
-                const item = byId.get(p.itemId);
-                if (!item) return null;
-                const s = printedSize(item, bleed_mm);
-                const w = p.rotated ? s.h : s.w;
-                const h = p.rotated ? s.w : s.h;
-                return (
-                  <g key={`${p.itemId}-${p.copy}`}>
-                    <rect
-                      x={p.x_mm}
-                      y={p.y_mm}
-                      width={w}
-                      height={h}
-                      fill="#b9c4d1"
-                      stroke="#5d6672"
-                      strokeWidth={0.3}
-                    />
-                    {w > 16 && h > 10 && (
-                      <text
-                        x={p.x_mm + w / 2}
-                        y={p.y_mm + h / 2 + 2.2}
-                        textAnchor="middle"
-                        fontSize={5}
-                        fill="#2b3138"
-                      >
-                        {item.label}
-                      </text>
-                    )}
-                  </g>
-                );
-              })}
-            {/* the calibration ruler's home */}
-            <rect
-              x={5}
-              y={A4.h_mm - 12}
-              width={100}
-              height={1.2}
-              fill="#a9a49b"
-            />
-          </svg>
-          <span className="caption" style={{ fontSize: 10, color: "var(--muted)" }}>
-            Sheet {n}
-          </span>
-        </div>
+    <g fill="none" stroke="#172432" strokeWidth={0.21}>
+      {sheet.horizontals.map((y) => (
+        <path key={y} d={`M1 ${y}h3.2 M${width - 1} ${y}h-3.2`} />
       ))}
+      {sheet.strips.map((row) => (
+        <path key={row.number} d={row.verticals.map((x) =>
+          `M${x} ${row.top}v1.6 M${x} ${row.bottom}v-1.6`).join(" ")} />
+      ))}
+    </g>
+  );
+}
+
+/** Reuse the PDF's rotated outlines. Its paths are in points, the viewBox is in mm. */
+function outline(p: GuidePrint, shape = p.item.shape) {
+  const { w_mm, h_mm } = p.item;
+  return shapeSvgPath(shape, p.x + (p.w - w_mm) / 2, p.y + (p.h - h_mm) / 2,
+    w_mm, h_mm, p.rotated ? 90 : 0);
+}
+
+function Highlight({ step }: { step: CutStep }) {
+  if (step.kind === "across") {
+    return step.sheet.horizontals.map((y) => <path key={y} d={`M0 ${y}H${width}`} />);
+  }
+  if (step.kind === "separate") {
+    const { verticals, top, bottom } = step.strip;
+    return verticals.map((x) => <path key={x} d={`M${x} ${top}V${bottom}`} />);
+  }
+  return step.strip.prints.map((p) => (
+    <path key={p.label} transform={`scale(${ptToMm(1)})`} d={outline(p)} vectorEffect="non-scaling-stroke" />
+  ));
+}
+
+type PreviewProps = {
+  project: Project;
+  sheet: GuideSheet;
+  step?: CutStep;
+  sources: Map<string, Source>;
+  onLocate: (item: PrintItem) => void;
+  labelsInGap: boolean;
+};
+
+export function SheetPreview({ project, sheet, step, sources, onLocate, labelsInGap }: PreviewProps) {
+  const { bleed_mm, idLabels, shapeGuides, cropMarks } = project.settings;
+  const prints = sheet.strips.flatMap((s) => s.prints);
+  return (
+    <div className="studio-sheet" role="group" aria-label={`A4 sheet ${sheet.number}`}
+      style={{ aspectRatio: `${width} / ${height}` }}>
+      {prints.map((p) => {
+        const { item, rotated } = p;
+        const source = sources.get(item.assetId);
+        const page = project.spreads.findIndex((s) => s.id === item.fromSpread) + 1;
+        const description = `${p.label} · ${item.w_mm} × ${item.h_mm} mm · Find on page ${page}`;
+        return (
+          <button
+            key={p.label}
+            title={description}
+            aria-label={description}
+            className="sheet-photo"
+            style={{
+              left: `${(p.x + p.w / 2) * 100 / width}%`,
+              top: `${(p.y + p.h / 2) * 100 / height}%`,
+              width: `${(rotated ? p.h : p.w) * 100 / width}%`,
+              height: `${(rotated ? p.w : p.h) * 100 / height}%`,
+              transform: `translate(-50%, -50%) rotate(${rotated ? 90 : 0}deg)`,
+            }}
+            onClick={() => onLocate(item)}
+          >
+            {source ? <PrintCanvas source={source} item={item} bleed={bleed_mm} /> : p.label}
+          </button>
+        );
+      })}
+      <svg aria-hidden="true" viewBox={`0 0 ${width} ${height}`}>
+        {cropMarks && <CropMarks sheet={sheet} />}
+        <g transform={`scale(${ptToMm(1)})`} fill="none" stroke="#8252bc" strokeWidth=".55" strokeDasharray="1.6">
+          {prints.map((p) => (
+            <g key={p.label}>
+              {shapeGuides && p.item.shape !== "rect" && <path d={outline(p)} />}
+              {bleed_mm > 0 && <path d={outline(p, "rect")} />}
+            </g>
+          ))}
+        </g>
+        {prints.map((p) => {
+          if (step?.strip && !step.strip.prints.includes(p)) {
+            return <rect key={p.label} x={p.x} y={p.y} width={p.w} height={p.h} fill="#fff" opacity=".8" />;
+          }
+          return (idLabels || step?.strip) && (
+            <text key={p.label} x={p.x + 1} y={p.y + (labelsInGap ? -0.7 : 2.4)}
+              fill="#172432" fontSize="2" stroke="white" strokeWidth="1" paintOrder="stroke">{p.label}</text>
+          );
+        })}
+        <g fontSize="2.2" fill="#293f58">
+          <text x="5" y="282">{PRINT_AT_100}</text>
+          <path stroke="#263752" strokeWidth=".18" d="M5 285h100 M5 285v3 M55 285v3 M105 285v3" />
+          <text x="5" y="291">0</text>
+          <text x="105" y="291" textAnchor="end">100 mm</text>
+          <text x="5" y="295">{RULER_CHECK}</text>
+          <text x={width - 6} textAnchor="end" y="286">Sheet {sheet.number}</text>
+        </g>
+        {step && <g className="cut-highlight"><Highlight step={step} /></g>}
+      </svg>
     </div>
   );
 }

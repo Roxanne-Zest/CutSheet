@@ -51,10 +51,19 @@ export const saveAsset = async (asset: Asset): Promise<void> => {
 };
 
 export const loadAssets = async (): Promise<Asset[]> =>
-  (await db()).getAll("assets");
+  (await (await db()).getAll("assets")).sort((a, b) => (a.trayOrder ?? 0) - (b.trayOrder ?? 0));
 
-export const deleteAsset = async (id: string): Promise<void> => {
-  await (await db()).delete("assets", id);
+// The tray is shared across projects. Do the check and the deletion together
+// so clearing one journal cannot break a photo placed in another.
+export const removeFromTray = async (ids: string[], currentId: string): Promise<Set<string>> => {
+  const tx = (await db()).transaction(["projects", "assets"], "readwrite");
+  const projects = await tx.objectStore("projects").getAll();
+  const used = new Set(projects.filter((p) => p.id !== currentId)
+    .flatMap((p) => p.spreads.flatMap((s) => s.placements.map((a) => a.assetId))));
+  const store = tx.objectStore("assets");
+  for (const id of ids) if (!used.has(id)) await store.delete(id);
+  await tx.done;
+  return new Set(ids.filter((id) => used.has(id)));
 };
 
 /** Drop photos nothing references any more. */

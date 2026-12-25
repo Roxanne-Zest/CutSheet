@@ -38,6 +38,10 @@ export type TripPhoto = {
 };
 
 export type ArrangeOptions = {
+  /** Default to capture or file date. The other modes keep every photo. */
+  order?: "time" | "keep" | "reverse" | "name";
+  /** Journal reading order. Unplaced photos follow in tray order. */
+  orderedIds?: readonly string[];
   /** Start a new spread when the calendar day changes. */
   newSpreadEachDay: boolean;
   /** Never put more than this many photos on one spread. */
@@ -66,7 +70,7 @@ export type ArrangeReport = {
   /** Photos that found no layout at all — only possible with no templates. */
   leftOver: TripPhoto[];
   /** How the order was decided, for the UI to say out loud. */
-  ordering: "capture time" | "file date" | "file name";
+  ordering: "capture time" | "file date" | "file name" | "current order" | "reverse order";
   /** Placements whose resolution falls short at the size they landed on. */
   soft: { amber: number; red: number };
   days: number;
@@ -114,8 +118,26 @@ export const naturalCompare = (a: string, b: string): number => {
  * Two cameras on one trip interleave correctly by time and not at all by name,
  * which is the whole reason the capture time is worth digging out of the file.
  */
-export const orderForTrip = (photos: TripPhoto[]): TripPhoto[] =>
-  [...photos].sort((a, b) => {
+export const orderForTrip = (
+  photos: TripPhoto[],
+  { order = "time", orderedIds = [] }: Pick<ArrangeOptions, "order" | "orderedIds"> = {},
+): TripPhoto[] => {
+  if (order === "keep" || order === "reverse") {
+    // A photo may appear several times in the journal. Use its first placement,
+    // ignore deleted IDs and keep each photo in the chosen collection once.
+    const remaining = new Map(photos.map((p) => [p.id, p]));
+    const current: TripPhoto[] = [];
+    for (const id of orderedIds) {
+      const photo = remaining.get(id);
+      if (!photo) continue;
+      current.push(photo);
+      remaining.delete(id);
+    }
+    current.push(...remaining.values());
+    return order === "reverse" ? current.reverse() : current;
+  }
+  if (order === "name") return [...photos].sort((a, b) => naturalCompare(a.name, b.name));
+  return [...photos].sort((a, b) => {
     const at = a.takenAt;
     const bt = b.takenAt;
     if (at !== undefined && bt !== undefined && at !== bt) return at - bt;
@@ -123,6 +145,7 @@ export const orderForTrip = (photos: TripPhoto[]): TripPhoto[] =>
     if (at === undefined && bt !== undefined) return 1;
     return naturalCompare(a.name, b.name);
   });
+};
 
 const dayKey = (t: number): string => {
   const d = new Date(t);
@@ -376,23 +399,24 @@ export const arrangeTrip = (
   templates: Template[],
   options: ArrangeOptions = DEFAULT_ARRANGE,
 ): ArrangeReport => {
-  const ordered = orderForTrip(photos);
+  const ordered = orderForTrip(photos, options);
+  const chronological = (options.order ?? "time") === "time";
   const timed = ordered.filter((p) => p.takenAt !== undefined);
-  const ordering: ArrangeReport["ordering"] =
-    timed.length === 0
-      ? "file name"
-      : timed.some((p) => p.timeSource === "exif")
-        ? "capture time"
-        : "file date";
+  let ordering: ArrangeReport["ordering"] = "file name";
+  if (options.order === "keep") ordering = "current order";
+  else if (options.order === "reverse") ordering = "reverse order";
+  else if (chronological && timed.length) {
+    ordering = timed.some((p) => p.timeSource === "exif") ? "capture time" : "file date";
+  }
 
   // Near-duplicates go before anything else: a burst of five is one photo as
   // far as the page is concerned, and it should not be the spread planner that
   // finds out. The dropped ones are reported, never deleted.
-  const sifted = options.skipDuplicates
+  const sifted = chronological && options.skipDuplicates
     ? dedupe(ordered, DEFAULT_DEDUPE)
     : { kept: ordered, dropped: [] as TripPhoto[], bursts: 0, unusable: false };
 
-  const runs = options.newSpreadEachDay ? splitByDay(sifted.kept) : [sifted.kept];
+  const runs = chronological && options.newSpreadEachDay ? splitByDay(sifted.kept) : [sifted.kept];
   const spreads: ArrangedSpread[] = [];
   const leftOver: TripPhoto[] = [];
   const soft = { amber: 0, red: 0 };

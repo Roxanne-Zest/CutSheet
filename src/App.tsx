@@ -1,4 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { Icon } from "./components/Icon";
 import { JournalApp } from "./JournalApp";
 import { ReferenceCardPanel } from "./components/ReferenceCardPanel";
 import { SheetSizerPanel } from "./components/SheetSizerPanel";
@@ -6,7 +9,7 @@ import { CutPathPanel } from "./components/CutPathPanel";
 import { Licences } from "./components/Licences";
 import { Tour } from "./components/Tour";
 import { APP_NAME } from "./lib/app";
-import { MODES, isMode, modeInfo } from "./lib/modes";
+import { MODES, isMode } from "./lib/modes";
 import type { AppMode } from "./lib/modes";
 import { hasSeenTour, markTourSeen } from "./lib/tour";
 
@@ -41,8 +44,41 @@ const initialMode = (): AppMode => {
   return "journal";
 };
 
+const toolIcons: Record<AppMode, string> = {
+  card: "printer",
+  sizer: "ruler2",
+  cutpath: "cut",
+  journal: "book",
+};
+
+/**
+ * Keep each visited workspace alive, including its uploads and canvas state.
+ * Only the active portal is in the document, so the tour, file pickers and
+ * keyboard navigation always act on the tool the user is looking at.
+ */
+function Workspace({ active, children }: { active: boolean; children: ReactNode }) {
+  const mount = useRef<HTMLDivElement>(null);
+  const [panel, setPanel] = useState<HTMLDivElement | null>(null);
+
+  useLayoutEffect(() => {
+    if (!active) return;
+    const node = panel ?? document.createElement("div");
+    mount.current?.appendChild(node);
+    if (!panel) setPanel(node);
+    return () => node.remove();
+  }, [active, panel]);
+
+  return (
+    <>
+      {active && <div ref={mount} className="tool-mount" />}
+      {panel && createPortal(children, panel)}
+    </>
+  );
+}
+
 export default function App() {
   const [mode, setMode] = useState<AppMode>(initialMode);
+  const [actionsRoot, setActionsRoot] = useState<HTMLDivElement | null>(null);
   /**
    * The tour opens by itself the first time and never again — it is an offer,
    * not a gate. After that the Tour button is the only way back in.
@@ -83,15 +119,27 @@ export default function App() {
     }
   }, [mode]);
 
-  const current = modeInfo(mode);
+  const panels = {
+    card: <ReferenceCardPanel />,
+    sizer: <SheetSizerPanel />,
+    cutpath: <CutPathPanel />,
+    journal: (
+      <JournalApp
+        active={mode === "journal" && !touring && !showLicences}
+        actionsRoot={actionsRoot}
+        onPrinterCheck={() => setMode("card")}
+      />
+    ),
+  };
 
   return (
     <div className="app">
-      <header className="topbar">
-        <h1 data-tour="title">
-          {firstWords} <span>{lastWord}</span>
+      <header className="topbar" inert={touring}>
+        <h1 data-tour="title" aria-label={APP_NAME}>
+          <img src="/favicon.svg" alt="" />
+          <span>{firstWords} <em>{lastWord}</em></span>
         </h1>
-        <nav className="seg modes" data-tour="modes">
+        <nav className="seg modes" data-tour="modes" aria-label="Tools">
           {MODES.map((m) => (
             <button
               key={m.id}
@@ -100,31 +148,42 @@ export default function App() {
               title={m.tagline}
               aria-current={mode === m.id}
             >
+              <Icon name={toolIcons[m.id]} />
               {m.label}
             </button>
           ))}
         </nav>
-        <span className="tagline">{current.tagline}</span>
         <span className="spacer" />
         <button
           className="ghost tour-open"
           data-tour="replay"
+          aria-label="Tour"
           onClick={startTour}
           title="Walk through the four tools, in the order that keeps the millimetres honest"
         >
-          Tour
+          <Icon name="help" size={20} />
+          <span>Tour</span>
         </button>
-        <button ref={licencesButton} className="ghost" onClick={() => setShowLicences(true)}>
-          Licences
+        <button
+          ref={licencesButton}
+          className="ghost"
+          aria-label="Licences"
+          title="Licences"
+          onClick={() => setShowLicences(true)}
+        >
+          <Icon name="paper" />
+          <span>Licences</span>
         </button>
+        {mode === "journal" && <div id="studio-actions" ref={setActionsRoot} />}
       </header>
 
-      <div className={`app-body ${mode}`}>
-        {mode === "journal" && <JournalApp />}
-        {mode === "card" && <ReferenceCardPanel />}
-        {mode === "sizer" && <SheetSizerPanel />}
-        {mode === "cutpath" && <CutPathPanel />}
-      </div>
+      {MODES.map(({ id }) => (
+        <Workspace active={mode === id} key={id}>
+          <div className={`app-body ${id}`} inert={touring}>
+            {panels[id]}
+          </div>
+        </Workspace>
+      ))}
 
       {showLicences && (
         <Licences

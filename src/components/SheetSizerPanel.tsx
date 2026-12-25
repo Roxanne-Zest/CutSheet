@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { MeasureCanvas } from "./MeasureCanvas";
+import { StickerSamples } from "./StickerSamples";
 import type { Line } from "./MeasureCanvas";
 import { loadSheet, measurementFromDeclared } from "../lib/sheetSource";
 import type { LoadedSheet } from "../lib/sheetSource";
@@ -49,16 +50,20 @@ export function SheetSizerPanel() {
   const [error, setError] = useState<string | null>(null);
   const [over, setOver] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const openRequest = useRef(0);
 
-  const open = async (files: FileList | null) => {
-    const file = files?.[0];
-    if (!file) return;
+  const open = async (source?: File | Promise<File>) => {
+    if (!source) return;
+    const request = ++openRequest.current;
+    const sample = source instanceof Promise;
     setError(null);
     setBusy(true);
     try {
-      const loaded = await loadSheet(file);
+      const loaded = await loadSheet(await source);
+      if (request !== openRequest.current) return;
       setSheet(loaded);
-      setLine(null);
+      setLine(sample ? { a: { x: 50, y: 200 }, b: { x: 350, y: 200 } } : null);
+      if (sample) setTarget("25");
       // A new sheet is a new question; carrying "scale to fit" over from the
       // last one would silently un-true the next output.
       setMode("single");
@@ -66,13 +71,11 @@ export function SheetSizerPanel() {
       // alone — it means the feature you measured, not the sheet.
       setUseDeclared(Boolean(loaded.declared));
     } catch (e) {
-      setError(
-        e instanceof Error
-          ? `Could not open ${file.name}: ${e.message}`
-          : `Could not open ${file.name}.`,
-      );
+      if (request !== openRequest.current) return;
+      const name = sample ? "the sample sheet" : source.name;
+      setError(e instanceof Error ? `Could not open ${name}: ${e.message}` : `Could not open ${name}.`);
     } finally {
-      setBusy(false);
+      if (request === openRequest.current) setBusy(false);
     }
   };
 
@@ -137,6 +140,14 @@ export function SheetSizerPanel() {
         {!sheet ? (
           <div
             className={`dropzone big${over ? " over" : ""}`}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                fileRef.current?.click();
+              }
+            }}
             onClick={() => fileRef.current?.click()}
             onDragOver={(e) => {
               e.preventDefault();
@@ -146,14 +157,13 @@ export function SheetSizerPanel() {
             onDrop={(e) => {
               e.preventDefault();
               setOver(false);
-              void open(e.dataTransfer.files);
+              void open(e.dataTransfer.files[0]);
             }}
           >
             <h3>Drop a sticker sheet in</h3>
             <p>
-              PNG, JPEG or PDF. A pixel sheet has no physical size of its own — measure
-              one sticker, say what it should be, and every other sticker on the sheet
-              follows.
+              Drop or choose a PNG, JPEG or PDF. Set the width of one sticker
+              to size the whole sheet for your punch.
             </p>
             <p className="hint">A PDF already carries real units, so it usually needs no measuring at all.</p>
           </div>
@@ -172,7 +182,7 @@ export function SheetSizerPanel() {
           type="file"
           accept="image/*,application/pdf,.pdf"
           style={{ display: "none" }}
-          onChange={(e) => void open(e.target.files)}
+          onChange={(e) => void open(e.target.files?.[0])}
         />
       </main>
 
@@ -203,7 +213,11 @@ export function SheetSizerPanel() {
               </button>
             </>
           ) : (
-            <p className="hint">Nothing loaded yet.</p>
+            <>
+              <StickerSamples sheet onTry={open} />
+              <p className="hint">Start with the sun already measured. Pick a punch size to see how the sheet changes.</p>
+              {error && <p className="hint warn" role="alert">{error}</p>}
+            </>
           )}
         </section>
 
@@ -258,6 +272,14 @@ export function SheetSizerPanel() {
                   </div>
                 </div>
 
+                <div className="seg" role="group" aria-label="Sticker width presets">
+                  {[12, 19, 25].map((mm) => (
+                    <button key={mm} className={target_mm === mm ? "active" : ""}
+                      aria-pressed={target_mm === mm} onClick={() => setTarget(String(mm))}>
+                      {mm} mm
+                    </button>
+                  ))}
+                </div>
                 <label className="check">
                   <input
                     type="checkbox"

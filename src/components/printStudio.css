@@ -1,0 +1,192 @@
+/* The print and cut views share one accurately scaled sheet. */
+.rail.right.studio-print-rail {
+  border-left: none;
+  min-height: 0;
+  padding: clamp(16px, 1.7vw, 26px);
+  overflow-y: auto;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  scrollbar-width: thin;
+}
+.studio-print-rail h2 {
+  margin: 0 0 14px;
+  font: 700 24px/1.2 Fraunces, Georgia, serif;
+  text-transform: none;
+  letter-spacing: -.03em;
+  color: var(--ink);
+}
+.studio-print-rail h3 { font-size: 14px; margin: 18px 0 10px; }
+.studio-print-rail .print-usage {
+  background: #edf3fd;
+  border: none;
+  border-radius: 12px;
+  padding: 14px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.print-usage strong { font-size: 16px; display: block; }
+.studio-print-rail small { display: block; color: var(--muted); font-size: 12px; }
+.studio-print-rail progress {
+  display: block;
+  width: 100%;
+  height: 8px;
+  margin: 9px 0;
+  accent-color: var(--accent);
+}
+.studio-print-rail .field { margin: 15px 0; }
+.studio-print-rail .field > span { margin-bottom: 6px; font-size: 13px; }
+.studio-print-rail .field button { font-size: 14px; min-height: 35px; }
+.studio-print-rail .hint { font-size: 13px; margin-block: 6px 12px; line-height: 1.45; }
+.print-pair { display: flex; gap: 7px; }
+.print-pair button, .print-link, .print-open-cut, .sheet-pager button, .sheet-zoom button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 39px;
+}
+.print-pair button { flex: 1; padding-inline: 5px; font-size: 13px; }
+.print-pair [aria-pressed="true"] {
+  background: #edf3ff;
+  color: var(--accent);
+  border-color: currentColor;
+  box-shadow: 0 0 0 1px currentColor;
+}
+.print-open-cut { margin-top: 18px; width: 100%; }
+.studio-print-rail .print-link {
+  background: transparent;
+  border-color: transparent;
+  color: var(--accent);
+  text-align: left;
+  padding: 5px 0;
+  min-height: 32px;
+}
+.print-link svg { flex: none; }
+.studio-print-rail .print-switch {
+  margin: 0;
+  font-size: 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  min-height: 37px;
+  cursor: pointer;
+  font-weight: bold;
+}
+.print-switch input {
+  appearance: none;
+  flex: none;
+  background: #738598;
+  width: 36px;
+  height: 22px;
+  border-radius: 20px;
+  border: 1px solid transparent;
+  margin: 0;
+  padding: 2px;
+  cursor: pointer;
+}
+.print-switch input::before {
+  content: "";
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 100%;
+  background: white;
+}
+.print-switch input:checked { background: var(--accent); }
+.print-switch input:checked::before { transform: translateX(14px); }
+@media (forced-colors: active) {
+  .print-switch input { appearance: auto; }
+  .print-switch input::before { display: none; }
+}
+.print-position { color: var(--accent); font-size: 13px; font-weight: bold; }
+.strip-print { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; font-size: 13px; }
+.strip-print canvas { width: 46px; height: 46px; border-radius: 6px; object-fit: contain; }
+.print-desk {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+.studio-sheet {
+  width: min(calc((100cqh - 44px) * 210 / 297), 100cqw - 44px);
+  position: relative;
+  background: white;
+  box-shadow: 0 9px 24px #22365829, 0 1px 3px #192e4d22;
+}
+.studio-sheet button.sheet-photo {
+  position: absolute;
+  display: block;
+  border: 0;
+  border-radius: 0;
+  margin: 0;
+  padding: 0;
+  min-height: 0;
+  min-width: 0;
+  background: #e7ecf3;
+}
+.studio-sheet .sheet-photo:is(:hover, :focus-visible) {
+  outline: 3px solid var(--accent);
+  outline-offset: 0;
+  z-index: 1;
+}
+.sheet-photo canvas, .studio-sheet > svg { display: block; width: 100%; height: 100%; }
+.studio-sheet > svg { position: absolute; inset: 0; pointer-events: none; }
+.cut-highlight {
+  fill: none;
+  stroke: #e70058;
+  stroke-width: 1;
+  stroke-dasharray: 4 2;
+  filter: drop-shadow(0 .25px .15px white) drop-shadow(0 -.25px .15px white);
+}
+.cut-highlight path[transform] { stroke-width: 2; }
+.studio-print-stage > .hint { margin: 0; text-align: center; font-size: 14px; }
+.sheet-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: white;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  padding: 5px 9px;
+  margin: 13px 0 clamp(14px, 3vh, 34px);
+  box-shadow: 0 3px 9px #1b355511;
+}
+.sheet-pager strong { margin: 0 7px; }
+.sheet-pager span { border-left: 1px solid var(--line); padding-inline: 12px; }
+.sheet-pager button { padding: 6px 9px; border-color: transparent; }
+.sheet-zoom {
+  width: min(850px, 96vw);
+  max-width: none;
+  max-height: 92dvh;
+  background: var(--bg);
+  color: var(--ink);
+  border: 0;
+  padding: 0 18px 18px;
+  border-radius: 14px;
+}
+.sheet-zoom::backdrop { background: #142a4970; }
+.sheet-zoom > div:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: inherit;
+  padding-block: 8px;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.sheet-zoom .studio-sheet { width: 100%; }
+@media (max-width: 760px) {
+  .rail.right.studio-print-rail { order: 1; border-top: 1px solid var(--line); padding: 14px 20px; }
+  .studio-print-rail h2 { font-size: 20px; margin-bottom: 8px; }
+  .studio-print-rail h3 { margin-top: 10px; }
+  .studio-print-rail p { margin-block: 8px; }
+  .studio-print-rail .print-usage { padding: 9px 12px; }
+  .print-desk .studio-sheet { width: min(calc((100cqh - 24px) * 210 / 297), 100cqw - 28px); }
+  .studio-print-stage > .hint { display: none; }
+  .sheet-pager { padding-block: 0; font-size: 13px; margin: 0 0 10px; }
+  .sheet-pager button { padding-inline: 6px; }
+}
