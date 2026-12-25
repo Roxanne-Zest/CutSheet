@@ -2,7 +2,8 @@ import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { APP_NAME } from "../app";
 import { A4, mmToPt, round } from "../units";
 import { INK, MUTED, PRINT_AT_100, RULER_CHECK, drawRuler100, makeDraw } from "../pdfDraw";
-import { SILHOUETTE, ringPath } from "./exportPath";
+import { ringPath } from "./exportPath";
+import { SILHOUETTE, pdfPlacement } from "./pdfFit";
 import type { PdfExportInput } from "./exportPath";
 
 const drawRegistrationMarks = (d: ReturnType<typeof makeDraw>): void => {
@@ -38,10 +39,7 @@ export const renderPathPdf = async (o: PdfExportInput): Promise<Uint8Array> => {
 
   if (o.registrationMarks) drawRegistrationMarks(d);
 
-  // Inside the registration marks if there are any, otherwise a plain margin.
-  const inset = o.registrationMarks ? SILHOUETTE.margin_mm + SILHOUETTE.legLength_mm + 4 : 12;
-  const x = (A4.w_mm - o.w_mm) / 2;
-  const y = Math.max(inset, (A4.h_mm - 30 - o.h_mm) / 2);
+  const { x, y } = pdfPlacement(o.w_mm, o.h_mm, o.registrationMarks);
 
   if (o.artworkPng) {
     const img = await pdf.embedPng(o.artworkPng);

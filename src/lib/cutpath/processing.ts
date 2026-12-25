@@ -3,6 +3,7 @@
 export { previewFrame, exportFrame } from "./artworkFrame";
 export { compositeArtwork, rasterisePolys } from "./composite";
 export { cricutInset, cricutPrintPolys, toCricutSvg, toPdf, toSvg } from "./exportPath";
+export { pdfFitError } from "./pdfFit";
 export { suggestStickerTolerance } from "./mask";
 export { offsetPolys } from "./offset";
 export { boundsOf } from "./trace";

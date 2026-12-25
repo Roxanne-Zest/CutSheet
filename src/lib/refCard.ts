@@ -1,3 +1,4 @@
+import { modules } from "./deferred";
 import { A4, round } from "./units";
 import { inchLabel } from "./imperial";
 
@@ -268,7 +269,7 @@ export const generateReferenceCard = async (
   o: RefCardOptions,
 ): Promise<{ bytes: Uint8Array; plan: RefCardPlan }> => {
   // The preview only needs the plan. Fetch the PDF writer on the first download.
-  const { renderReferenceCard } = await import("./refCardPdf").catch(() => {
+  const { renderReferenceCard } = await modules.refCardPdf().catch(() => {
     throw new Error("Could not load the PDF tools. Check your connection and try again.");
   });
   const plan = buildRefCardPlan(o);

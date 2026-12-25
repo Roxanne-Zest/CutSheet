@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { modules } from "./lib/deferred";
 import { onDemand } from "./components/onDemand";
 import { Icon } from "./components/Icon";
 import { Licences } from "./components/Licences";
@@ -41,14 +42,10 @@ const initialMode = (): AppMode => {
   return "journal";
 };
 
-const ReferenceCardPanel = onDemand(modeInfo("card").label, "ReferenceCardPanel",
-  () => import("./components/ReferenceCardPanel"));
-const SheetSizerPanel = onDemand(modeInfo("sizer").label, "SheetSizerPanel",
-  () => import("./components/SheetSizerPanel"));
-const CutPathPanel = onDemand(modeInfo("cutpath").label, "CutPathPanel",
-  () => import("./components/CutPathPanel"));
-const JournalApp = onDemand(modeInfo("journal").label, "JournalApp",
-  () => import("./JournalApp"));
+const ReferenceCardPanel = onDemand(modeInfo("card").label, "ReferenceCardPanel", modules.card);
+const SheetSizerPanel = onDemand(modeInfo("sizer").label, "SheetSizerPanel", modules.sizer);
+const CutPathPanel = onDemand(modeInfo("cutpath").label, "CutPathPanel", modules.cutpath);
+const JournalApp = onDemand(modeInfo("journal").label, "JournalApp", modules.journal);
 
 const toolIcons: Record<AppMode, string> = {
   card: "printer",

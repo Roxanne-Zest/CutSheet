@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { modules } from "../lib/deferred";
 import { DEFAULT_CUTPATH, KEEP_BORDER, PHOTO_BORDER_MM } from "../lib/cutpath/types";
 import type { CutPathSettings, Mask, Poly } from "../lib/cutpath/types";
 import type { ArtworkFrame } from "../lib/cutpath/artworkFrame";
@@ -28,6 +29,16 @@ import { StickerSamples } from "./StickerSamples";
 const WORK_MAX_PX = 1400;
 const DEBOUNCE_MS = 120;
 const validWidth = (text: string) => Number.isFinite(Number(text)) && Number(text) >= 1;
+
+type TraceEdit = Partial<Pick<CutPathSettings, "border_mm" | "backgroundTolerance">>;
+
+// A manual edit keeps Auto's choice of edge, replacing just the edited values.
+const pinned = ({ stats }: CutPathResponse) => ({
+  target: stats.target,
+  border_mm: stats.border_mm,
+  backgroundTolerance: stats.backgroundTolerance,
+  borderAuto: false,
+});
 
 type Artwork = {
   name: string;
@@ -129,6 +140,8 @@ export function CutPathPanel() {
   const tools = loaded?.tools;
   const [s, setS] = useState<CutPathSettings>({ ...DEFAULT_CUTPATH });
   const [result, setResult] = useState<CutPathResponse | null>(null);
+  const [pendingEdit, setPendingEdit] = useState<TraceEdit | null>(null);
+  const [traceError, setTraceError] = useState<string | null>(null);
   const [borderColour, setBorderColour] = useState("#ffffff");
   const [showMask, setShowMask] = useState(true);
   const [showCut, setShowCut] = useState(true);
@@ -165,30 +178,23 @@ export function CutPathPanel() {
   const sourceRef = useRef<HTMLCanvasElement | null>(null);
   const resultRef = useRef<HTMLCanvasElement | null>(null);
 
+  const acceptTrace = useEffectEvent((next: CutPathResponse) => {
+    if (next.id !== requestId.current) return;
+    setTraceError(null);
+    // While Auto was measuring the image, the user may have set a border.
+    // Re-trace with that choice before making any preview exportable.
+    if (pendingEdit && s.target === "auto") {
+      setS((prev) => ({ ...prev, ...pinned(next), ...pendingEdit }));
+      setPendingEdit(null);
+      return;
+    }
+    setResult(next);
+    setBusy(false);
+  });
+
   // Create the worker only when a trace is actually requested. Keep it across
   // edits and tool switches. A failed worker can be recreated on the next try.
   useEffect(() => () => workerRef.current?.terminate(), []);
-  const startWorker = () => {
-    const w = new Worker(new URL("../workers/cutpath.worker.ts", import.meta.url), {
-      type: "module",
-    });
-    w.onmessage = (e: MessageEvent<CutPathResponse>) => {
-      // Ignore anything but the newest request, or a slow early run can land
-      // after a fast later one and put the preview back.
-      if (e.data.id !== requestId.current) return;
-      setResult(e.data);
-      setBusy(false);
-    };
-    w.onerror = (e) => {
-      w.terminate();
-      workerRef.current = null;
-      setError(e.message || "Couldn’t load the tracing tools. Check your connection and try again.");
-      setResult(null);
-      setBusy(false);
-    };
-    workerRef.current = w;
-    return w;
-  };
 
   // Invalidate the previous trace before paint, including the debounce window.
   // Keep the old controls mounted so dragging a slider never loses focus.
@@ -196,6 +202,7 @@ export function CutPathPanel() {
     if (!loaded) return;
     const id = ++requestId.current;
     setBusy(true);
+    setTraceError(null);
     setError(null);
     const timer = window.setTimeout(() => {
       const pixels = new Uint8ClampedArray(loaded.work.data).buffer;
@@ -207,12 +214,28 @@ export function CutPathPanel() {
         settings: s,
       };
       try {
-        const w = workerRef.current ?? startWorker();
+        const w = workerRef.current ?? new Worker(new URL("../workers/cutpath.worker.ts", import.meta.url), {
+          type: "module",
+        });
+        workerRef.current = w;
+        w.onmessage = (e: MessageEvent<CutPathResponse>) => {
+          if (workerRef.current === w) acceptTrace(e.data);
+        };
+        w.onerror = (e) => {
+          if (workerRef.current !== w) return;
+          w.terminate();
+          workerRef.current = null;
+          // A newer request may already be waiting for the debounce timer.
+          if (id !== requestId.current) return;
+          setTraceError(e.message || "Couldn’t load the tracing tools. Check your connection and try again.");
+          setResult(null);
+          setBusy(false);
+        };
         w.postMessage(req, [pixels]);
       } catch {
         workerRef.current?.terminate();
         workerRef.current = null;
-        setError("Couldn’t start tracing. Check your connection and try again.");
+        setTraceError("Couldn’t start tracing. Check your connection and try again.");
         setResult(null);
         setBusy(false);
       }
@@ -228,7 +251,7 @@ export function CutPathPanel() {
     setOpening(true);
     try {
       const img = await readImage(await source);
-      const processing = await import("../lib/cutpath/processing").catch(() => {
+      const processing = await modules.processing().catch(() => {
         img.bitmap.close();
         throw new Error("Couldn’t load the artwork tools. Check your connection and try again.");
       });
@@ -238,6 +261,7 @@ export function CutPathPanel() {
       }
       widthTouched.current = false;
       setWidthDraft(null);
+      setPendingEdit(null);
       // Sample artwork fills 30 mm of a 40 mm image. Start with an editable
       // border, but preserve changes when comparing the two samples.
       if (sample) {
@@ -484,8 +508,17 @@ export function CutPathPanel() {
     download(new Blob([svg], { type: "image/svg+xml" }), `${stem}-cut.svg`);
   };
 
+  const bounds = useMemo(() => result?.polys.length && tools
+    ? tools.boundsOf(result.polys) : null, [result, tools]);
+  const fitError = (marks: boolean) => bounds && tools && !invalidWidth && !busy && !opening
+    ? tools.pdfFitError(bounds.w, bounds.h, marks) : null;
+  const trimError = fitError(false);
+  const marksError = fitError(true);
+
   const exportPdf = async (registrationMarks: boolean) => {
-    if (!tools) return;
+    if (!tools || !bounds) return;
+    const reason = registrationMarks ? marksError : trimError;
+    if (reason) throw new Error(reason);
     const png = await renderPng();
     if (!png) return;
     const bytes = await tools.toPdf({
@@ -538,7 +571,10 @@ export function CutPathPanel() {
     if (png) download(png.blob, `${stem}-cut.png`);
   };
 
-  const patch = (p: Partial<CutPathSettings>) => setS((prev) => ({ ...prev, ...p }));
+  const patch = (p: Partial<CutPathSettings>) => {
+    if (p.target) setPendingEdit(null);
+    setS((prev) => ({ ...prev, ...p }));
+  };
   const ready = !invalidWidth && !busy && !opening && !exporting && !!result?.polys.length;
   const exportCurrent = async (generate: () => void | Promise<void>) => {
     if (!ready) return;
@@ -558,19 +594,14 @@ export function CutPathPanel() {
   const usingAlpha = result?.stats.source === "alpha";
   /** What the cut is following: the setting, or what Auto made of it. */
   const target = s.target === "auto" ? (result?.stats.target ?? "sticker") : s.target;
-  /** The numbers Auto arrived at, so touching a slider starts from them. */
-  const pinned = (): Partial<CutPathSettings> =>
-    s.target === "auto" && result
-      ? {
-          target: result.stats.target,
-          border_mm: result.stats.border_mm,
-          backgroundTolerance: result.stats.backgroundTolerance,
-          borderAuto: false,
-        }
-      : {};
-  const shownBorder = s.target === "auto" && result ? result.stats.border_mm : s.border_mm;
-  const shownTolerance =
-    s.target === "auto" && result ? result.stats.backgroundTolerance : s.backgroundTolerance;
+  const adjust = (edit: TraceEdit) => {
+    if (s.target !== "auto") patch(edit);
+    else if (result && !busy) patch({ ...pinned(result), ...edit });
+    else setPendingEdit((prev) => ({ ...prev, ...edit }));
+  };
+  const measured = s.target === "auto" ? result?.stats : null;
+  const shownBorder = pendingEdit?.border_mm ?? measured?.border_mm ?? s.border_mm;
+  const shownTolerance = pendingEdit?.backgroundTolerance ?? measured?.backgroundTolerance ?? s.backgroundTolerance;
 
   return (
     <>
@@ -629,7 +660,11 @@ export function CutPathPanel() {
             e.target.value = "";
           }}
         />
-        {loaded && (
+        {traceError && !opening && !invalidWidth ? (
+          <p className="readout" role="alert">
+            {traceError} <button onClick={() => patch({})}>Retry trace</button>
+          </p>
+        ) : loaded && (
           <p className="readout" role="status">
             {invalidWidth ? "Check the whole image width." : opening ? "Opening artwork · working…" : busy ? "Tracing…" : result
               ? `${result.stats.stickers} sticker${result.stats.stickers === 1 ? "" : "s"} found · ${result.stats.nodes} nodes · ${result.stats.w_mm.toFixed(1)} × ${result.stats.h_mm.toFixed(1)} mm${
@@ -817,7 +852,7 @@ export function CutPathPanel() {
                   max={60}
                   step={0.5}
                   unit="%"
-                  onChange={(v) => patch({ ...pinned(), backgroundTolerance: v / 100 })}
+                  onChange={(v) => adjust({ backgroundTolerance: v / 100 })}
                   hint={
                     target === "sticker"
                       ? "Set from the paper's own noise. Lower it if the border is not magenta; raise it if shadows or specks are."
@@ -903,13 +938,13 @@ export function CutPathPanel() {
                 max={5}
                 step={0.1}
                 unit=" mm"
-                onChange={(v) => patch({ ...pinned(), border_mm: v })}
+                onChange={(v) => adjust({ border_mm: v })}
                 hint="+2 mm is the classic white sticker border. 0 cuts on the artwork edge."
               />
               <div className="seg" role="group" aria-label="Border width presets">
                 {[0, 1, 2, 3].map((mm) => (
                   <button key={mm} className={shownBorder === mm ? "active" : ""}
-                    aria-pressed={shownBorder === mm} onClick={() => patch({ ...pinned(), border_mm: mm })}>
+                    aria-pressed={shownBorder === mm} onClick={() => adjust({ border_mm: mm })}>
                     {mm} mm
                   </button>
                 ))}
@@ -917,7 +952,7 @@ export function CutPathPanel() {
               <button
                 className="ghost"
                 style={{ width: "100%" }}
-                onClick={() => patch({ ...pinned(), border_mm: PHOTO_BORDER_MM })}
+                onClick={() => adjust({ border_mm: PHOTO_BORDER_MM })}
               >
                 Use {PHOTO_BORDER_MM} mm for a photo
               </button>
@@ -972,7 +1007,8 @@ export function CutPathPanel() {
                     <p className="hint">Colour needs a positive border width. Adding 1 mm around the
                       artwork adds about 2 mm to each dimension. Check the new size under the preview.</p>
                     <button onClick={() => patch({
-                      ...pinned(), target: "artwork", borderAuto: false, border_mm: 1,
+                      ...(measured && { backgroundTolerance: measured.backgroundTolerance }),
+                      target: "artwork", borderAuto: false, border_mm: 1,
                     })}>Add a 1 mm border</button>
                   </div>
                 )}
@@ -982,7 +1018,7 @@ export function CutPathPanel() {
             <section data-tour="cutpath-export">
               <h2>Export</h2>
               {error && <p className="hint warn" role="alert">{error}</p>}
-              {!ready && <p className="hint" role="status">
+              {!ready && !traceError && <p className="hint" role="status">
                 {invalidWidth ? "Correct the image width to export." : exporting ? "Preparing files…" : opening || busy
                   ? "Exports will be available when the preview is ready."
                   : "Adjust the trace until a cut path is visible."}
@@ -1004,17 +1040,22 @@ export function CutPathPanel() {
                 <button className="grow" disabled={!ready} onClick={() => void exportCurrent(exportSvg)}>
                   SVG artwork + cut
                 </button>
-                <button className="grow" disabled={!ready} onClick={() => void exportCurrent(() => exportPdf(false))}>
+                <button className="grow" disabled={!ready || !!trimError}
+                  aria-describedby={trimError ? "trim-fit-error" : undefined}
+                  onClick={() => void exportCurrent(() => exportPdf(false))}>
                   PDF trim guide
                 </button>
               </div>
+              {trimError && <p className="hint warn" id="trim-fit-error" role="alert">{trimError}</p>}
               <button
                 style={{ width: "100%", marginTop: 6 }}
-                disabled={!ready}
+                disabled={!ready || !!marksError}
+                aria-describedby={marksError ? "silhouette-fit-error" : undefined}
                 onClick={() => void exportCurrent(() => exportPdf(true))}
               >
                 PDF with Silhouette marks
               </button>
+              {marksError && <p className="hint warn" id="silhouette-fit-error" role="alert">{marksError}</p>}
               <p className="hint warn">
                 The Silhouette registration marks follow the published layout but have not
                 been verified against a real cut. Test one sheet before trusting them.

@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { modules } from "./lib/deferred";
 import type {
   Asset,
   OutputSettings,
@@ -47,8 +48,7 @@ import { PrintStudio } from "./components/PrintStudio";
 import "./studio.css";
 import { onDemand } from "./components/onDemand";
 
-const TripArranger = onDemand("Arrange a trip", "TripArranger",
-  () => import("./components/TripArranger"));
+const TripArranger = onDemand("Arrange a trip", "TripArranger", modules.trip);
 
 type ImageSize = { w_px: number; h_px: number };
 
@@ -162,7 +162,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
     async function load() {
       const { signal } = controller;
       const data = sample
-        ? await import("./lib/sampleJournal").then(({ sampleJournal }) => sampleJournal(signal))
+        ? await modules.sample().then(({ sampleJournal }) => sampleJournal(signal))
         : await db.loadWorkspace();
       if (signal.aborted) return;
       const loaded = initialFiles ? newProject() : data.project ?? newProject();
@@ -218,7 +218,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
     if (sample || missing.length === 0) return;
 
     void (async () => {
-      const tools = await import("./lib/photoImport").catch(() => null);
+      const tools = await modules.photos().catch(() => null);
       if (!tools || cancelled) return;
       const signed: Asset[] = [];
       for (const a of missing) {
@@ -589,7 +589,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
     setError(null);
     // The picker resets and a drop's FileList expires as soon as the event returns.
     const batch = Array.from(files);
-    const tools = await import("./lib/photoImport").catch(() => null);
+    const tools = await modules.photos().catch(() => null);
     if (!tools) {
       setError("Couldn’t load the photo tools. Check your connection and add the photos again.");
       setReading(false);
@@ -706,7 +706,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
     setError(null);
     setBusy({ done: 0, total: 1, label: "Preparing PDF" });
     try {
-      const { generatePdf } = await import("./lib/pdf").catch(() => {
+      const { generatePdf } = await modules.pdf().catch(() => {
         throw new Error("Couldn’t load the PDF maker. Check your connection and try again. Your journal is still open.");
       });
       job.signal.throwIfAborted();
