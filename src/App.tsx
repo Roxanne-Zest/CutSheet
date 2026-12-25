@@ -41,14 +41,14 @@ const initialMode = (): AppMode => {
   return "journal";
 };
 
-const ReferenceCardPanel = onDemand(modeInfo("card").label,
-  async () => (await import("./components/ReferenceCardPanel")).ReferenceCardPanel);
-const SheetSizerPanel = onDemand(modeInfo("sizer").label,
-  async () => (await import("./components/SheetSizerPanel")).SheetSizerPanel);
-const CutPathPanel = onDemand(modeInfo("cutpath").label,
-  async () => (await import("./components/CutPathPanel")).CutPathPanel);
-const JournalApp = onDemand(modeInfo("journal").label,
-  async () => (await import("./JournalApp")).JournalApp);
+const ReferenceCardPanel = onDemand(modeInfo("card").label, "ReferenceCardPanel",
+  () => import("./components/ReferenceCardPanel"));
+const SheetSizerPanel = onDemand(modeInfo("sizer").label, "SheetSizerPanel",
+  () => import("./components/SheetSizerPanel"));
+const CutPathPanel = onDemand(modeInfo("cutpath").label, "CutPathPanel",
+  () => import("./components/CutPathPanel"));
+const JournalApp = onDemand(modeInfo("journal").label, "JournalApp",
+  () => import("./JournalApp"));
 
 const toolIcons: Record<AppMode, string> = {
   card: "printer",

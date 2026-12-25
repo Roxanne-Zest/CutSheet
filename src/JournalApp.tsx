@@ -47,8 +47,8 @@ import { PrintStudio } from "./components/PrintStudio";
 import "./studio.css";
 import { onDemand } from "./components/onDemand";
 
-const TripArranger = onDemand("Arrange a trip",
-  async () => (await import("./components/TripArranger")).TripArranger);
+const TripArranger = onDemand("Arrange a trip", "TripArranger",
+  () => import("./components/TripArranger"));
 
 type ImageSize = { w_px: number; h_px: number };
 

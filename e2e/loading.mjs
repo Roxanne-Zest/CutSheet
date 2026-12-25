@@ -89,7 +89,8 @@ export async function checkLoading(browser, url) {
     const { page, click, download, requested, close } = await visit(browser, url, "card");
     const diameter = page.getByLabel("Custom circle diameter in millimetres");
     await diameter.fill("17.5");
-    await page.route("**/SheetSizerPanel-*.js", (route) => route.abort(), { times: 1 });
+    // Keep the original URL unavailable, as in browsers that cache a failed import.
+    await page.route("**/SheetSizerPanel-*.js", (route) => route.abort());
     await click("Sheet sizer");
     await page.getByRole("alert").filter({ hasText: "Couldn’t open Sheet sizer" }).waitFor();
     await click("Reference card");
@@ -97,6 +98,9 @@ export async function checkLoading(browser, url) {
     await click("Sheet sizer");
     await click("Try again");
     await page.locator(".sizer-stage").waitFor();
+    await click("Try sample sheet");
+    await page.locator(".measure-canvas").waitFor();
+    await download("Download PDF at true size");
     await click("Reference card");
     assert.equal(await diameter.inputValue(), "17.5");
     assert.equal(requested("refCardPdf"), false);

@@ -1,23 +1,37 @@
 import { lazy, Suspense, useState } from "react";
 import type { ComponentType } from "react";
 
-/**
- * Scope loading to the requested panel. A failed lazy import is cached by
- * React, so retry with a fresh lazy component, leaving other editors mounted.
- */
-export function onDemand<P extends object>(name: string, load: () => Promise<ComponentType<P>>) {
-  return function Deferred(props: P) {
-    const [Panel, setPanel] = useState(createPanel);
+// Some browsers cache a failed import for the lifetime of the page. Retry
+// the same hashed entry Vite preloaded with a fresh URL, without reloading
+// the page (which would discard the other panels' unsaved edits).
+function retryUrl(entry: string) {
+  const pattern = new RegExp(`^/assets/${entry}-[\\w-]+\\.js$`);
+  for (const link of document.head.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"]')) {
+    const url = new URL(link.href);
+    if (url.origin === location.origin && pattern.test(url.pathname)) {
+      url.searchParams.set("retry", String(Date.now()));
+      return url.href;
+    }
+  }
+}
 
-    function createPanel() {
+export function onDemand<P extends object, K extends string>(
+  name: string, entry: K, load: () => Promise<Record<K, ComponentType<P>>>,
+) {
+  return function Deferred(props: P) {
+    const [Panel, setPanel] = useState(() => createPanel(false));
+
+    function createPanel(retry: boolean) {
       return lazy<ComponentType<P>>(async () => {
         try {
-          return { default: await load() };
+          const url = retry && import.meta.env.PROD && retryUrl(entry);
+          const panel = url ? await import(/* @vite-ignore */ url) : await load();
+          return { default: panel[entry] };
         } catch {
           return { default: () => (
             <div className="tool-message" role="alert">
               <p>Couldn’t open {name}. Check your connection and try again.</p>
-              <button onClick={() => setPanel(createPanel)}>Try again</button>
+              <button onClick={() => setPanel(() => createPanel(true))}>Try again</button>
             </div>
           ) };
         }
