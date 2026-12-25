@@ -48,8 +48,7 @@ const onScreen = (s) =>
   s.card.x + s.card.w <= s.view.w + 0.5 &&
   s.card.y + s.card.h <= s.view.h + 0.5;
 
-const run = async () => {
-  const browser = await launch();
+const run = async (browser) => {
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
 
   const errors = [];
@@ -247,11 +246,14 @@ const run = async () => {
   if (await page.locator('script[type="module"][src^="/assets/"]').count()) {
     await checkLoading(browser, URL_);
   }
-  await browser.close();
   console.log(failures === 0 ? "\nAll tour checks passed." : `\n${failures} check(s) failed.`);
 };
 
-run().catch((e) => {
-  console.error(e);
-  process.exitCode = 1;
-});
+// Never leave the browser process running after a failed assertion. CI
+// must receive the failure and logs even if a request is still pending.
+const browser = await launch();
+try {
+  await run(browser);
+} finally {
+  await browser.close();
+}
