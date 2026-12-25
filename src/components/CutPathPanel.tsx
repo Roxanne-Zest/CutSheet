@@ -1,20 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_CUTPATH, KEEP_BORDER, PHOTO_BORDER_MM } from "../lib/cutpath/types";
 import type { CutPathSettings, Mask, Poly } from "../lib/cutpath/types";
-import { rasterisePolys, compositeArtwork } from "../lib/cutpath/composite";
-import { exportFrame, previewFrame } from "../lib/cutpath/artworkFrame";
 import type { ArtworkFrame } from "../lib/cutpath/artworkFrame";
 import type { Rgb } from "../lib/cutpath/composite";
-import { boundsOf } from "../lib/cutpath/trace";
-import { offsetPolys } from "../lib/cutpath/offset";
-import {
-  cricutInset,
-  cricutPrintPolys,
-  toCricutSvg,
-  toPdf,
-  toSvg,
-} from "../lib/cutpath/exportPath";
-import { suggestStickerTolerance } from "../lib/cutpath/mask";
 import { MM_PER_INCH } from "../lib/units";
 import type { CutPathRequest, CutPathResponse } from "../workers/cutpath.worker";
 import { StickerSamples } from "./StickerSamples";
@@ -41,15 +29,19 @@ const WORK_MAX_PX = 1400;
 const DEBOUNCE_MS = 120;
 const validWidth = (text: string) => Number.isFinite(Number(text)) && Number(text) >= 1;
 
-type Loaded = {
+type Artwork = {
   name: string;
-  sample?: boolean;
   full: { w: number; h: number };
   work: { data: Uint8ClampedArray; w: number; h: number };
   bitmap: ImageBitmap;
 };
 
-const readImage = async (file: File): Promise<Loaded> => {
+type Loaded = Artwork & {
+  sample: boolean;
+  tools: typeof import("../lib/cutpath/processing");
+};
+
+const readImage = async (file: File): Promise<Artwork> => {
   const bitmap = await createImageBitmap(file);
   const draw = (w: number, h: number) => {
     const c = document.createElement("canvas");
@@ -134,6 +126,7 @@ const Slider = ({
 
 export function CutPathPanel() {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const tools = loaded?.tools;
   const [s, setS] = useState<CutPathSettings>({ ...DEFAULT_CUTPATH });
   const [result, setResult] = useState<CutPathResponse | null>(null);
   const [borderColour, setBorderColour] = useState("#ffffff");
@@ -172,8 +165,10 @@ export function CutPathPanel() {
   const sourceRef = useRef<HTMLCanvasElement | null>(null);
   const resultRef = useRef<HTMLCanvasElement | null>(null);
 
-  // ---- worker
-  useEffect(() => {
+  // Create the worker only when a trace is actually requested. Keep it across
+  // edits and tool switches. A failed worker can be recreated on the next try.
+  useEffect(() => () => workerRef.current?.terminate(), []);
+  const startWorker = () => {
     const w = new Worker(new URL("../workers/cutpath.worker.ts", import.meta.url), {
       type: "module",
     });
@@ -185,13 +180,15 @@ export function CutPathPanel() {
       setBusy(false);
     };
     w.onerror = (e) => {
-      setError(e.message || "The trace failed.");
+      w.terminate();
+      workerRef.current = null;
+      setError(e.message || "Couldn’t load the tracing tools. Check your connection and try again.");
       setResult(null);
       setBusy(false);
     };
     workerRef.current = w;
-    return () => w.terminate();
-  }, []);
+    return w;
+  };
 
   // Invalidate the previous trace before paint, including the debounce window.
   // Keep the old controls mounted so dragging a slider never loses focus.
@@ -201,8 +198,6 @@ export function CutPathPanel() {
     setBusy(true);
     setError(null);
     const timer = window.setTimeout(() => {
-      const w = workerRef.current;
-      if (!w) return;
       const pixels = new Uint8ClampedArray(loaded.work.data).buffer;
       const req: CutPathRequest = {
         id,
@@ -211,7 +206,16 @@ export function CutPathPanel() {
         pixels,
         settings: s,
       };
-      w.postMessage(req, [pixels]);
+      try {
+        const w = workerRef.current ?? startWorker();
+        w.postMessage(req, [pixels]);
+      } catch {
+        workerRef.current?.terminate();
+        workerRef.current = null;
+        setError("Couldn’t start tracing. Check your connection and try again.");
+        setResult(null);
+        setBusy(false);
+      }
     }, DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [loaded, s]);
@@ -224,7 +228,14 @@ export function CutPathPanel() {
     setOpening(true);
     try {
       const img = await readImage(await source);
-      if (request !== openRequest.current) return;
+      const processing = await import("../lib/cutpath/processing").catch(() => {
+        img.bitmap.close();
+        throw new Error("Couldn’t load the artwork tools. Check your connection and try again.");
+      });
+      if (request !== openRequest.current) {
+        img.bitmap.close();
+        return;
+      }
       widthTouched.current = false;
       setWidthDraft(null);
       // Sample artwork fills 30 mm of a 40 mm image. Start with an editable
@@ -235,7 +246,7 @@ export function CutPathPanel() {
         setS((prev) => ({ ...prev, target: "auto", width_mm: DEFAULT_CUTPATH.width_mm }));
         setShowCut(true);
       }
-      setLoaded({ ...img, sample });
+      setLoaded({ ...img, sample, tools: processing });
       setResult(null);
     } catch (e) {
       if (request !== openRequest.current) return;
@@ -312,6 +323,7 @@ export function CutPathPanel() {
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(loaded.bitmap, ox, oy, sourceW, sourceW * loaded.full.h / loaded.full.w);
       const src = ctx.getImageData(0, 0, w, h);
+      const { rasterisePolys, compositeArtwork, offsetPolys } = loaded.tools;
       const mask = (polys: Poly[]) => rasterisePolys(polys, w, h, pxPerMm, ox, oy);
       const artMask = mask(result.artwork);
       const cutMask = mask(clip ?? result.polys);
@@ -354,7 +366,7 @@ export function CutPathPanel() {
     const canvas = resultRef.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx || !loaded || !result || busy) return;
-    const frame = previewFrame(loaded.work, s.width_mm, boundsOf(result.polys));
+    const frame = loaded.tools.previewFrame(loaded.work, s.width_mm, loaded.tools.boundsOf(result.polys));
     canvas.width = frame.w;
     canvas.height = frame.h;
 
@@ -416,9 +428,9 @@ export function CutPathPanel() {
   ): Promise<{ blob: Blob; w_mm: number; h_mm: number } | null> => {
     if (!loaded || !result) return null;
     const edge = outline ?? result.polys;
-    const b = boundsOf(edge);
+    const b = loaded.tools.boundsOf(edge);
 
-    const out = composite(exportFrame(loaded.full, s.width_mm, b), edge);
+    const out = composite(loaded.tools.exportFrame(loaded.full, s.width_mm, b), edge);
     const blob = await new Promise<Blob | null>((r) => out.toBlob(r, "image/png"));
     if (!blob) throw new Error("Could not create the sticker image. Try a smaller source file.");
     return { blob, w_mm: b.w, h_mm: b.h };
@@ -428,30 +440,31 @@ export function CutPathPanel() {
 
   /** The curves, moved so the path's own top-left is the origin. */
   const shiftedCurves = useCallback(() => {
-    if (!result) return [];
-    const b = boundsOf(result.polys);
+    if (!result || !tools) return [];
+    const b = tools.boundsOf(result.polys);
     const mv = (p: { x: number; y: number }) => ({ x: p.x - b.x, y: p.y - b.y });
     const ring = (r: (typeof result.curves)[number]["outer"]) =>
       r.map((c) => ({ p0: mv(c.p0), c1: mv(c.c1), c2: mv(c.c2), p1: mv(c.p1) }));
     return result.curves.map((p) => ({ outer: ring(p.outer), holes: p.holes.map(ring) }));
-  }, [result]);
+  }, [result, tools]);
 
   const exportCricutSvg = () => {
-    if (!result) return;
-    const b = boundsOf(result.polys);
-    const svg = toCricutSvg({ polys: [], curves: shiftedCurves(), w_mm: b.w, h_mm: b.h, name: stem });
+    if (!result || !tools) return;
+    const b = tools.boundsOf(result.polys);
+    const svg = tools.toCricutSvg({ polys: [], curves: shiftedCurves(), w_mm: b.w, h_mm: b.h, name: stem });
     download(new Blob([svg], { type: "image/svg+xml" }), `${stem}-cricut-cut.svg`);
   };
 
   const shifted = useCallback((): Poly[] => {
-    if (!result) return [];
-    const b = boundsOf(result.polys);
+    if (!result || !tools) return [];
+    const b = tools.boundsOf(result.polys);
     const move = (r: Poly["outer"]) => r.map((p) => ({ x: p.x - b.x, y: p.y - b.y }));
     return result.polys.map((p) => ({ outer: move(p.outer), holes: p.holes.map(move) }));
-  }, [result]);
+  }, [result, tools]);
 
 
   const exportSvg = async () => {
+    if (!tools) return;
     const png = await renderPng();
     if (!png) return;
     const dataUri = await new Promise<string>((res, reject) => {
@@ -460,7 +473,7 @@ export function CutPathPanel() {
       fr.onerror = () => reject(fr.error);
       fr.readAsDataURL(png.blob);
     });
-    const svg = toSvg({
+    const svg = tools.toSvg({
       polys: shifted(),
       curves: shiftedCurves(),
       w_mm: png.w_mm,
@@ -472,9 +485,10 @@ export function CutPathPanel() {
   };
 
   const exportPdf = async (registrationMarks: boolean) => {
+    if (!tools) return;
     const png = await renderPng();
     if (!png) return;
-    const bytes = await toPdf({
+    const bytes = await tools.toPdf({
       polys: shifted(),
       w_mm: png.w_mm,
       h_mm: png.h_mm,
@@ -494,20 +508,21 @@ export function CutPathPanel() {
    * its border" there is no added band to hide it in, so it is zero.
    */
   const cricut = useMemo(() => {
-    if (!result || result.polys.length === 0) return null;
+    if (!tools || !result || result.polys.length === 0) return null;
+    const { cricutInset, cricutPrintPolys, boundsOf } = tools;
     const built = result.stats.target === "artwork" ? result.stats.border_mm : 0;
     const inset_mm = cricutInset(built);
     const printPolys = cricutPrintPolys(result.polys, inset_mm);
     if (printPolys.length === 0) return null;
     return { inset_mm, printPolys, cut: boundsOf(result.polys), print: boundsOf(printPolys) };
-  }, [result]);
+  }, [result, tools]);
 
   const exportCricut = async () => {
-    if (!cricut) return;
+    if (!cricut || !tools) return;
     const png = await renderPng(cricut.printPolys);
     if (!png) return;
     download(png.blob, `${stem}-cricut-print.png`);
-    const svg = toCricutSvg({
+    const svg = tools.toCricutSvg({
       polys: [],
       curves: shiftedCurves(),
       w_mm: cricut.cut.w,
@@ -609,7 +624,10 @@ export function CutPathPanel() {
           type="file"
           accept="image/*"
           style={{ display: "none" }}
-          onChange={(e) => void open(e.target.files?.[0])}
+          onChange={(e) => {
+            void open(e.target.files?.[0]);
+            e.target.value = "";
+          }}
         />
         {loaded && (
           <p className="readout" role="status">
@@ -631,6 +649,7 @@ export function CutPathPanel() {
         <section data-tour="cutpath-artwork">
           <h2>Artwork</h2>
           {(!loaded || loaded.sample) && <StickerSamples onTry={open} />}
+          {!loaded && opening && <p role="status">Opening artwork…</p>}
           {loaded ? (
             <>
               <div className="report">
@@ -721,7 +740,7 @@ export function CutPathPanel() {
                           ? {
                               backgroundTolerance: Math.min(
                                 0.03,
-                                suggestStickerTolerance(loaded.work),
+                                loaded.tools.suggestStickerTolerance(loaded.work),
                               ),
                             }
                           : {}),

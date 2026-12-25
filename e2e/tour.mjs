@@ -9,6 +9,7 @@
  *
  * Run with a server up:  node e2e/tour.mjs [url]
  */
+import { checkLoading } from "./loading.mjs";
 import { launch } from "./browser.mjs";
 
 const URL_ = process.argv[2] ?? "http://localhost:5177/";
@@ -241,6 +242,11 @@ const run = async () => {
   if (errors.length) fail(`console errors: ${errors.join(" | ")}`);
   else pass("no console errors");
 
+  // Vite's dev server serves source files individually. The chunk checks
+  // apply to the production build served in CI and by npm run preview.
+  if (await page.locator('script[type="module"][src^="/assets/"]').count()) {
+    await checkLoading(browser, URL_);
+  }
   await browser.close();
   console.log(failures === 0 ? "\nAll tour checks passed." : `\n${failures} check(s) failed.`);
 };

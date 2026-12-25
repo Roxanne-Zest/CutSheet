@@ -24,10 +24,8 @@ import {
 import type { CropContext } from "./lib/geometry";
 import { buildPrintItems, printSignature, resolveShape } from "./lib/printItems";
 import { dropCount, formatChangeDrops, remapTemplate } from "./lib/layoutChange";
-import { generatePdf, packProject } from "./lib/pdf";
-import { loadSource, readImageMeta, graySquare } from "./lib/raster";
-import { takenAtOf } from "./lib/exif";
-import { SIG_SIZE, signatureOf } from "./lib/dedupe";
+import { packProject } from "./lib/packProject";
+import { loadSource } from "./lib/raster";
 import type { ArrangeReport } from "./lib/autoLayout";
 import type { Source } from "./lib/raster";
 import * as db from "./lib/db";
@@ -41,14 +39,16 @@ import { createPortal } from "react-dom";
 import { JournalBook } from "./components/JournalBook";
 import type { SlotRef } from "./components/JournalBook";
 import { Icon } from "./components/Icon";
-import { sampleJournal } from "./lib/sampleJournal";
 import { editHistory, emptyHistory, reorder, swapSlots } from "./lib/journalEdits";
 import type { Change } from "./lib/journalEdits";
 import { StudioDialog } from "./components/StudioDialog";
 import { Inspector } from "./components/Inspector";
 import { PrintStudio } from "./components/PrintStudio";
 import "./studio.css";
-import { TripArranger } from "./components/TripArranger";
+import { onDemand } from "./components/onDemand";
+
+const TripArranger = onDemand("Arrange a trip",
+  async () => (await import("./components/TripArranger")).TripArranger);
 
 type ImageSize = { w_px: number; h_px: number };
 
@@ -162,7 +162,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
     async function load() {
       const { signal } = controller;
       const data = sample
-        ? await sampleJournal(signal)
+        ? await import("./lib/sampleJournal").then(({ sampleJournal }) => sampleJournal(signal))
         : await db.loadWorkspace();
       if (signal.aborted) return;
       const loaded = initialFiles ? newProject() : data.project ?? newProject();
@@ -218,14 +218,16 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
     if (sample || missing.length === 0) return;
 
     void (async () => {
+      const tools = await import("./lib/photoImport").catch(() => null);
+      if (!tools || cancelled) return;
       const signed: Asset[] = [];
       for (const a of missing) {
         const src = sources.get(a.id);
         if (!src) continue;
         try {
-          const gray = graySquare(src.bitmap, src.w_px, src.h_px);
-          if (gray.length === 0) continue;
-          const next = { ...a, ...signatureOf(gray, SIG_SIZE, SIG_SIZE) };
+          const signature = tools.photoSignature(src.bitmap, src.w_px, src.h_px);
+          if (!signature) continue;
+          const next = { ...a, ...signature };
           await db.updateAsset(next);
           signed.push(next);
         } catch {
@@ -585,12 +587,20 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
     if (reading || sample) return;
     setReading(true);
     setError(null);
+    // The picker resets and a drop's FileList expires as soon as the event returns.
+    const batch = Array.from(files);
+    const tools = await import("./lib/photoImport").catch(() => null);
+    if (!tools) {
+      setError("Couldn’t load the photo tools. Check your connection and add the photos again.");
+      setReading(false);
+      return;
+    }
     const added: Asset[] = [];
     const lastOrder = assets.reduce((n, a) => Math.max(n, a.trayOrder ?? 0), 0);
-    for (const file of Array.from(files)) {
+    for (const file of batch) {
       if (!file.type.startsWith("image/")) continue;
       try {
-        const [size, when] = await Promise.all([readImageMeta(file), takenAtOf(file)]);
+        const [size, when] = await Promise.all([tools.readImageMeta(file), tools.takenAtOf(file)]);
         const asset: Asset = {
           id: uid("ast"),
           name: file.name,
@@ -694,8 +704,12 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
     const job = new AbortController();
     exportJob.current = job;
     setError(null);
-    setBusy({ done: 0, total: 1, label: "Starting" });
+    setBusy({ done: 0, total: 1, label: "Preparing PDF" });
     try {
+      const { generatePdf } = await import("./lib/pdf").catch(() => {
+        throw new Error("Couldn’t load the PDF maker. Check your connection and try again. Your journal is still open.");
+      });
+      job.signal.throwIfAborted();
       const res = await generatePdf({
         project,
         items,

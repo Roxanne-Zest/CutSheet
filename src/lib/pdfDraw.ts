@@ -214,8 +214,4 @@ export const drawInchBar = (d: Draw, font: PDFFont, x: number, y: number): void 
   d.text('1 inch (25.4 mm)', x + inch + 2, y + 2, font, 6, MUTED);
 };
 
-export const PRINT_AT_100 =
-  'Print at 100% / Actual Size. Turn off "Fit to page" and "Shrink oversized pages".';
-
-export const RULER_CHECK =
-  "If this ruler does not measure exactly 100.0 mm, your printer scaled the page. Reprint at 100%.";
+export { PRINT_AT_100, RULER_CHECK } from "./printInstructions";

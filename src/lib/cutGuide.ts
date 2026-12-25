@@ -1,6 +1,6 @@
 import type { OutputSettings, PrintItem } from "../types";
 import type { PackResult } from "./packer";
-import { packProject } from "./pdf";
+import { packProject } from "./packProject";
 import { printedSize } from "./printItems";
 import { round } from "./units";
 

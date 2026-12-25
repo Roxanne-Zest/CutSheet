@@ -1,3 +1,10 @@
+/* Locally bundled faces, with notices in public/fonts. */
+@font-face { font-family: DM; font-weight: 400; font-display: swap; src: url("/fonts/DMSans_400Regular.woff") format("woff"); }
+@font-face { font-family: DM; font-weight: 700; font-display: swap; src: url("/fonts/DMSans_700Bold.woff") format("woff"); }
+@font-face { font-family: Fraunces; font-weight: 700; font-display: swap; src: url("/fonts/Fraunces_700Bold.woff") format("woff"); }
+@font-face { font-family: Fraunces; font-style: italic; font-weight: 700; font-display: swap; src: url("/fonts/Fraunces_700Bold_Italic.woff") format("woff"); }
+@font-face { font-family: Hand; font-weight: 700; font-display: swap; src: url("/fonts/Caveat_700Bold.woff") format("woff"); }
+
 :root {
   --bg: #e6eff9;
   --panel: #fffdf8;
@@ -68,6 +75,14 @@ label { display: block; }
 }
 
 .tool-mount, .tool-mount > div { display: contents; }
+.tool-message {
+  grid-column: 1 / -1;
+  place-self: center;
+  max-width: 42ch;
+  padding: 20px;
+  text-align: center;
+  color: var(--muted);
+}
 .app-body {
   display: grid;
   min-height: 0;

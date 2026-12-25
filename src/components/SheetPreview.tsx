@@ -5,7 +5,7 @@ import { drawCropped } from "../lib/raster";
 import type { Source } from "../lib/raster";
 import { shapeSvgPath } from "../lib/pdfPaths";
 import { A4, ptToMm } from "../lib/units";
-import { PRINT_AT_100, RULER_CHECK } from "../lib/pdfDraw";
+import { PRINT_AT_100, RULER_CHECK } from "../lib/printInstructions";
 
 const { w_mm: width, h_mm: height } = A4;
 
