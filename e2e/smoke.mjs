@@ -50,8 +50,14 @@ const makePng = async (page, w, h) =>
       x.font = `${Math.round(h / 6)}px sans-serif`;
       x.fillText(`${w}x${h}`, 12, h / 2);
       const blob = await new Promise((r) => c.toBlob(r, "image/png"));
-      const buf = new Uint8Array(await blob.arrayBuffer());
-      return Array.from(buf);
+      // Send the original PNG as one string. Serialising millions of separate
+      // numbers through Playwright can exhaust memory on smaller runners.
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result.split(",")[1]);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(blob);
+      });
     },
     [w, h],
   );
@@ -100,7 +106,7 @@ const run = async () => {
     files.push({
       name: `test-${w}x${h}.png`,
       mimeType: "image/png",
-      buffer: Buffer.from(await makePng(page, w, h)),
+      buffer: Buffer.from(await makePng(page, w, h), "base64"),
     });
   }
   await page.setInputFiles('input[type="file"]', files);

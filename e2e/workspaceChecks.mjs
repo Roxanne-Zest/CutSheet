@@ -7,7 +7,9 @@ export async function checkWorkspace(browser, url) {
   context.setDefaultTimeout(15000);
   const errors = [];
   context.on("weberror", (event) => errors.push(event.error().message));
-  await context.addInitScript((key) => localStorage.setItem(key, "1"), TOUR_SEEN_KEY);
+  await context.addInitScript(({ key, origin }) => {
+    if (location.origin === origin) localStorage.setItem(key, "1");
+  }, { key: TOUR_SEEN_KEY, origin: new URL(url).origin });
   const button = (page, name) => page.getByRole("button", { name, exact: true });
   const click = (page, name) => button(page, name).click();
   const saved = (page) => page.getByText("Saved in this browser", { exact: true }).waitFor();
@@ -62,6 +64,7 @@ export async function checkWorkspace(browser, url) {
 
     await click(b, "Project options");
     await b.locator(".saved-journal").filter({ hasText: "Birthday" }).click();
+    await button(b, "Project options").filter({ hasText: "Birthday" }).waitFor();
     await b.locator(".jb-leaf .slot canvas").first().waitFor();
     assert.equal(await b.locator(".chip").count(), 6);
     assert.equal(await b.locator(".chip:has(.placed-check)").count(), 4);
