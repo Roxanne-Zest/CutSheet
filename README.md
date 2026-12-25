@@ -184,7 +184,8 @@ redo, paper savings, PDF checks and cutting progress. The trip tests cover
 copies and the latest import. The scale tests check keyboard measurement
 and ensure new border settings invalidate earlier cut paths immediately.
 CI runs lint, the unit tests, the build and every script above on each pull
-request.
+request. `npm test` runs at most two test files in parallel so the CPU-heavy
+border measurements can complete within their usual five-second timeout.
 
 ## Changing the name or a dependency
 
