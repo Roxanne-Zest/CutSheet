@@ -60,6 +60,27 @@ const emptyProject = (over: Partial<Project> = {}): Project => ({
   ...over,
 });
 
+const projectWith = (templateId: string): Project => {
+  const t = templateById(templateId)!;
+  return emptyProject({
+    formatId: t.formatId,
+    spreads: [
+      {
+        id: "sp1",
+        templateId,
+        placements: t.slots.map((s) => ({
+          slotId: s.id,
+          assetId: "asset-1",
+          crop: fillCrop({ iw: 4000, ih: 3000, aspect: s.w_mm / s.h_mm, straighten_deg: 0 }),
+          rotation: 0 as const,
+          straighten_deg: 0,
+          copies: 1 as const,
+        })),
+      },
+    ],
+  });
+};
+
 const run = async (project: Project, items: PrintItem[]) => {
   const sources = new Map<string, Source>();
   for (const i of items) sources.set(i.assetId, fakeSource());
@@ -162,27 +183,6 @@ describe("S6 — calibration ruler", () => {
 });
 
 describe("S7 — layout plan", () => {
-  const projectWith = (templateId: string): Project => {
-    const t = templateById(templateId)!;
-    return emptyProject({
-      formatId: t.formatId,
-      spreads: [
-        {
-          id: "sp1",
-          templateId,
-          placements: t.slots.map((s) => ({
-            slotId: s.id,
-            assetId: "asset-1",
-            crop: fillCrop({ iw: 4000, ih: 3000, aspect: s.w_mm / s.h_mm, straighten_deg: 0 }),
-            rotation: 0 as const,
-            straighten_deg: 0,
-            copies: 1 as const,
-          })),
-        },
-      ],
-    });
-  };
-
   it("comes first and shows each spread at actual size", async () => {
     const project = projectWith("a5-4-grid");
     const items = buildPrintItems(project);
@@ -209,6 +209,7 @@ describe("S7 — layout plan", () => {
 
   it("plan IDs match the sheet IDs", async () => {
     const project = projectWith("a6-6-grid");
+    project.settings.idLabels = true;
     const items = buildPrintItems(project);
     const { pages } = await run(project, items);
 
@@ -341,7 +342,7 @@ describe("P-ID labels and the gap", () => {
     a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
 
   const sheets = async (over: Partial<Project["settings"]>) => {
-    const settings = { ...DEFAULT_SETTINGS, allowRotate: true, ...over };
+    const settings = { ...DEFAULT_SETTINGS, allowRotate: true, idLabels: true, ...over };
     const items = Array.from({ length: 12 }, (_, i) =>
       item(`P${i + 1}`, i % 3 ? 45 : 94, i % 3 ? 60 : 62),
     );
@@ -374,6 +375,14 @@ describe("P-ID labels and the gap", () => {
     const s = await sheets({ gap_mm, bleed_mm });
     expect(s).toMatchObject({ photos: 12, labels: 12, onPhotos: n, warned: n > 0 });
     expect(s.rotated).toBe(true);
+  });
+
+  it("leaves a new project's photos clean, and still numbers the plan", async () => {
+    const project = projectWith("a6-6-grid");
+    const { pages } = await run(project, buildPrintItems(project));
+    expect(pages[0].texts).toEqual(expect.arrayContaining(["P1", "P6"]));
+    expect(pages.slice(1).flatMap((p) => labelBoxes(p.raw))).toEqual([]);
+    expect(labelsLandOnPhotos(project.settings)).toBe(false);
   });
 
   it("prints none, and warns about none, with labels off", async () => {

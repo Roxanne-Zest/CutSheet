@@ -166,7 +166,9 @@ export const DEFAULT_SETTINGS: OutputSettings = {
   gap_mm: 0,
   allowRotate: true,
   cropMarks: true,
-  idLabels: true,
+  // Off: with the default 0 mm gap they would print on every finished photo.
+  // The layout plan is always numbered.
+  idLabels: false,
   shapeGuides: true,
   bleed_mm: 0,
   cornerStyle: "square",

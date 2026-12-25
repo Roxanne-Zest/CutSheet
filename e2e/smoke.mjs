@@ -180,6 +180,9 @@ const run = async () => {
     .getByRole("button", { name: String(g), exact: true });
   const idLabels = page.getByLabel("P-ID labels");
   const warned = () => page.getByText("P-ID numbers print on the corner").isVisible();
+  if (await idLabels.isChecked()) fail("P-ID labels should be off for a new project");
+  else pass("P-ID labels are off for a new project");
+  await idLabels.check();
   const shown = [];
   for (const g of [0, 1, 2, 3]) {
     await gapButton(g).click();
@@ -188,7 +191,6 @@ const run = async () => {
   await gapButton(0).click();
   await idLabels.uncheck();
   shown.push(await warned());
-  await idLabels.check();
   if (shown.join() === "true,true,true,false,false") {
     pass("P-ID warning shows at 0, 1 and 2 mm, and clears at 3 mm or with labels off");
   } else fail(`P-ID warning at 0, 1, 2, 3 mm, then labels off: ${shown.join(", ")}`);
