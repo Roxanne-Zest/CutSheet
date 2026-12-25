@@ -4,7 +4,7 @@ import type { OutputSettings, PrintItem, Project } from "../types";
 import { cutGuide, savingSuggestion } from "../lib/cutGuide";
 import type { CutStep } from "../lib/cutGuide";
 import type { PackResult } from "../lib/packer";
-import { effectiveGap } from "../lib/printItems";
+import { effectiveGap, labelsFitGap, labelsLandOnPhotos } from "../lib/printItems";
 import type { Source } from "../lib/raster";
 import { Icon } from "./Icon";
 import { SheetPreview } from "./SheetPreview";
@@ -103,7 +103,7 @@ function PrintSettings({ project, result, items, onSettings, onView, labelsInGap
       <Switch label="0.3 mm bleed" checked={s.bleed_mm > 0}
         onChange={(checked) => onSettings({ bleed_mm: checked ? 0.3 : 0 })} />
       <Switch label="P-ID labels" checked={s.idLabels} onChange={(idLabels) => onSettings({ idLabels })} />
-      {s.idLabels && !labelsInGap && (
+      {labelsLandOnPhotos(s) && (
         <p className="hint warn">P-ID numbers print on the corner of each photo. Choose a 3 mm gap or turn labels off to keep photos clear.</p>
       )}
       <button className="print-open-cut" disabled={!result.sheets} onClick={() => onView("cut")}>
@@ -201,8 +201,7 @@ export function PrintStudio(props: PrintStudioProps) {
     onMove(next);
   };
   const goTo = (number: number) => move(steps.findIndex((s) => s.sheet.number === number));
-  // Same threshold as drawIdLabel in the PDF renderer.
-  const labelsInGap = effectiveGap(gap_mm, bleed_mm) >= 2.5;
+  const labelsInGap = labelsFitGap(effectiveGap(gap_mm, bleed_mm));
   const sheet = step?.sheet;
   const position = sheet && `Sheet ${sheet.number} of ${result.sheets}`;
   const preview = sheet && (
