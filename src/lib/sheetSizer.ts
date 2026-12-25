@@ -108,6 +108,7 @@ export type SizerPlan = {
 
 export type PlanOptions = {
   mode: OutputMode;
+  target_mm?: number;
   margin_mm?: number;
   footer_mm?: number;
   overlap_mm?: number;
@@ -186,7 +187,7 @@ export const planOutput = (
       // silently shrinking — silent shrinking is the bug this whole tool exists
       // to prevent.
       warnings.push(
-        `At true size this sheet is ${round(true_w_mm, 1)} x ${round(true_h_mm, 1)} mm, which is bigger than the ${printable.w_mm} x ${printable.h_mm} mm printable area of A4. Tile it, or scale to fit and accept that the stickers will no longer be the size you asked for.`,
+        `At true size this sheet is ${round(true_w_mm, 1)} x ${round(true_h_mm, 1)} mm, which is bigger than the ${printable.w_mm} x ${printable.h_mm} mm printable area of A4. One sheet crops the edges. Tile it, or scale to fit and accept that the stickers will no longer be the size you asked for.`,
       );
     }
     return {
@@ -211,8 +212,11 @@ export const planOutput = (
     const scale = Math.min(1, turnIt ? turned : upright);
     const w = true_w_mm * scale;
     const h = true_h_mm * scale;
+    const feature = o.target_mm ?? 12;
+    const example = o.target_mm === undefined ? "A 12 mm circle" : `Your ${round(feature, 2)} mm sticker`;
     warnings.push(
-      `Scaled to ${round(scale * 100, 1)}% to fit A4. The stickers will NOT be the size you measured — a 12 mm circle prints at ${round(12 * scale, 2)} mm. Use tiling if the size has to be right.`,
+      `Scaled to ${round(scale * 100, 1)}% to fit A4. The stickers will NOT be the size you measured. ` +
+      `${example} prints at ${round(feature * scale, 2)} mm. Use Tile to keep the original size.`,
     );
     return {
       ...base,

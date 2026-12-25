@@ -56,6 +56,7 @@ export type Change = Project | ((p: Project) => Project);
 export type Edit =
   | { kind: "undo" | "redo" }
   | { kind: "edit"; change: Change; group?: string; time: number }
+  | { kind: "record"; patch: Pick<Project, "justAddedIds" | "lastExport"> }
   | { kind: "reset"; change: Change }
   | { kind: "normalise"; project: Project };
 
@@ -64,6 +65,12 @@ export const emptyHistory: History = { current: null, past: [], future: [] };
 export function editHistory(h: History, action: Edit): History {
   const { current, past, future } = h;
   switch (action.kind) {
+    case "record": {
+      if (!current) return h;
+      // Undo changes page content, never which files were imported or printed.
+      const apply = (p: Project) => ({ ...p, ...action.patch });
+      return { ...h, current: apply(current), past: past.map(apply), future: future.map(apply) };
+    }
     case "normalise":
       return { ...h, current: action.project };
     case "undo":

@@ -2,6 +2,7 @@ import {
   PDFDocument,
   StandardFonts,
   clip,
+  degrees,
   endPath,
   lineTo,
   moveTo,
@@ -34,7 +35,7 @@ import type { SizerPlan, Tile } from "./sheetSizer";
 export type SizerSource =
   | { kind: "image"; bytes: Uint8Array; mime: string }
   /** A PDF already carries real units, so its page is embedded as vector. */
-  | { kind: "pdf"; bytes: Uint8Array; pageIndex?: number };
+  | { kind: "pdf"; bytes: Uint8Array; pageIndex?: number; rotation?: number };
 
 export type SizerPdfOptions = {
   source: SizerSource;
@@ -130,8 +131,10 @@ const drawFooter = (
 
   d.text(PRINT_AT_100, m, 283.5, bold, 7);
 
+  const supported = new Set(font.getCharacterSet());
+  const title = Array.from(o.name.normalize("NFC")).filter((ch) => supported.has(ch.codePointAt(0)!)).join("");
   const parts = [
-    o.name || "Sheet",
+    title.trim() || "Sheet",
     plan.sheets > 1
       ? `sheet ${tile.sheet} of ${plan.sheets} - column ${tile.col + 1}, row ${tile.row + 1}`
       : "one sheet",
@@ -142,7 +145,9 @@ const drawFooter = (
   if (o.dpi) parts.push(`${Math.round(o.dpi)} dpi`);
   if (o.measurement) {
     parts.push(
-      `measured ${round(o.measurement.measured_px, 0)} px = ${round(o.measurement.target_mm, 2)} mm`,
+      plan.mode === "fit"
+        ? `requested ${round(o.measurement.target_mm, 2)} mm, prints at ${round(o.measurement.target_mm * plan.scale, 2)} mm`
+        : `measured ${round(o.measurement.measured_px, 0)} px = ${round(o.measurement.target_mm, 2)} mm`,
     );
   }
   const tone = plan.mode === "fit" ? ALARM : MUTED;
@@ -212,14 +217,19 @@ export const generateSizerPdf = async (o: SizerPdfOptions): Promise<Uint8Array> 
       const y = cy - plan.h_mm / 2;
       if (image) {
         d.image(image, x, y, plan.w_mm, plan.h_mm, plan.rotated ? 90 : 0);
-      } else if (embedded) {
-        // drawPage has no centre-rotation helper, so an unrotated draw is the
-        // only faithful one; planOutput never rotates a tiled plan.
+      } else if (embedded && o.source.kind === "pdf") {
+        // Embedding a page drops its /Rotate. Combine that turn with the
+        // one chosen by the planner and move the PDF origin to the correct
+        // corner of the same centred footprint that tileWindow clips to.
+        const sourceTurn = o.source.rotation ?? 0;
+        const turn = (sourceTurn + (plan.rotated ? 90 : 0)) % 360;
+        const swap = sourceTurn === 90 || sourceTurn === 270;
         page.drawPage(embedded, {
-          x: mmToPt(x),
-          y: d.yUp(y + plan.h_mm),
-          width: mmToPt(plan.w_mm),
-          height: mmToPt(plan.h_mm),
+          x: mmToPt(cx + (turn >= 180 ? 1 : -1) * box.w_mm / 2),
+          y: d.yUp(cy + (turn === 90 || turn === 180 ? -1 : 1) * box.h_mm / 2),
+          width: mmToPt(swap ? plan.h_mm : plan.w_mm),
+          height: mmToPt(swap ? plan.w_mm : plan.h_mm),
+          rotate: degrees(-turn),
         });
       }
     });

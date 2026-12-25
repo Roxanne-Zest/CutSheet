@@ -105,3 +105,19 @@ export const spreadTemplate = (spread: Spread): Template | undefined =>
 
 export const countPhotos = (items: PrintItem[]): number =>
   items.reduce((n, i) => n + Math.max(1, i.copies), 0);
+
+/**
+ * Compare the actual print choices, independently of project names, timestamps
+ * and saved browser state. Slot order also determines the numbering in the plan.
+ */
+export function printSignature(project: Project, items: PrintItem[]) {
+  const s = project.settings;
+  const pageNumber = new Map(project.spreads.map((page, index) => [page.id, index]));
+  return JSON.stringify([
+    project.formatId, project.spreads.map((page) => page.templateId),
+    effectiveGap(s.gap_mm, s.bleed_mm), s.bleed_mm, s.allowRotate, s.cropMarks,
+    s.idLabels, s.shapeGuides, s.cornerStyle,
+    items.map((p) => [pageNumber.get(p.fromSpread), p.fromSlot, p.assetId, p.copies, p.shape, p.rotation, p.straighten_deg,
+      p.w_mm, p.h_mm, p.crop.x, p.crop.y, p.crop.w, p.crop.h]),
+  ]);
+}

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import type { Asset, PrintItem, Template } from "../types";
+import type { Asset, PrintItem, Spread, Template } from "../types";
 import { arrangeTrip, DEFAULT_ARRANGE } from "../lib/autoLayout";
 import type { ArrangeOptions, ArrangeReport, TripPhoto } from "../lib/autoLayout";
 
@@ -13,6 +13,7 @@ import type { ArrangeOptions, ArrangeReport, TripPhoto } from "../lib/autoLayout
  * the project back exactly as it was.
  */
 
+const NO_PHOTOS: TripPhoto[] = [];
 const MAX_CHOICES = [1, 2, 3, 4, 5, 6, 7, 8] as const;
 const printCount = (n: number) => `${n} ${n === 1 ? "print" : "prints"}`;
 
@@ -20,11 +21,11 @@ export type TripArrangerProps = {
   assets: Asset[];
   items: PrintItem[];
   justAddedIds?: string[] | null;
-  /** Assets already sitting in a slot somewhere, which are left alone. */
+  /** Distinct photos placed in this journal, independent of copies. */
   placedIds: Set<string>;
   templates: Template[];
   formatName: string;
-  existingSpreads: number;
+  spreads: Spread[];
   onArrange: (report: ArrangeReport, scope: "unplaced" | "all") => void;
   onUndo: () => void;
   canUndo: boolean;
@@ -51,21 +52,41 @@ const ORDER_NOTE: Record<ArrangeReport["ordering"], string> = {
   "reverse order": "Reverses the journal and remaining selected photos together.",
 };
 
+const SCOPES = [
+  { id: "added", title: "Just added", note: "Add unused photos from your latest import. Existing pages stay as they are." },
+  { id: "journal", title: "This journal only", note: "Rearrange the photos already on your pages. Leave the rest of the tray alone." },
+  { id: "all", title: "Entire photo collection", note: "Use the whole tray, including photos from other journals." },
+] as const;
+
 export function TripArranger(props: TripArrangerProps) {
   const [options, setOptions] = useState<ArrangeOptions>(DEFAULT_ARRANGE);
   const groups = useMemo(() => {
     const all = props.assets.map(photoOf);
-    const unplaced = all.filter((p) => !props.placedIds.has(p.id));
     const batch = new Set(props.justAddedIds);
-    return { all, unplaced, added: unplaced.filter((p) => batch.has(p.id)) };
+    const added = all.filter((p) => batch.has(p.id) && !props.placedIds.has(p.id));
+    const journal = all.filter((p) => props.placedIds.has(p.id));
+    return { all, added, journal };
   }, [props.assets, props.placedIds, props.justAddedIds]);
-  const [selection, setSelection] = useState<keyof typeof groups>(
-    groups.added.length ? "added" : groups.unplaced.length ? "unplaced" : "all",
-  );
+
+  // A fresh import or an undo starts with that batch. Once placed, don't
+  // default to leftover burst shots. The shared tray always needs an opt-in.
+  const [choice, setChoice] = useState<keyof typeof groups | null>(null);
+  const batchStarted = props.justAddedIds?.some((id) => props.placedIds.has(id));
+  const suggested = groups.added.length && !batchStarted ? "added" : groups.journal.length ? "journal" : null;
+  const selection = choice ?? suggested;
   const [confirming, setConfirming] = useState(false);
-  const photos = groups[selection];
-  const scope = selection === "all" ? "all" : "unplaced";
-  const existing = scope === "all" ? props.items : undefined;
+  const photos = selection ? groups[selection] : NO_PHOTOS;
+  const scope = selection === "added" ? "unplaced" : "all";
+  const existing = useMemo(() => {
+    if (scope !== "all") return undefined;
+    // Keep print order, but take edits from the actual placement. PrintItem
+    // includes inherited shapes that must stay responsive to global settings.
+    const bySpread = new Map(props.spreads.map((s) => [s.id, s.placements]));
+    return props.items.flatMap(({ fromSpread, fromSlot }) =>
+      bySpread.get(fromSpread)?.filter((p) => p.slotId === fromSlot) ?? []);
+  }, [scope, props.items, props.spreads]);
+  const missing = groups.journal.length !== props.placedIds.size ||
+    props.items.length !== props.spreads.reduce((n, spread) => n + spread.placements.length, 0);
 
   // Cheap enough to re-plan on every keystroke, so the button can be honest
   // about what it is going to do.
@@ -83,15 +104,15 @@ export function TripArranger(props: TripArrangerProps) {
     setConfirming(false);
   };
 
-  const replaces = scope === "all" && props.existingSpreads > 0;
+  const replaces = scope === "all" && props.spreads.length > 0;
   const printsBefore = props.items.reduce((sum, item) => sum + item.copies, 0);
   const planned = report.spreads.flatMap((spread) => spread.placements);
   const printsAfter = planned.reduce((sum, p) => sum + p.copies, replaces ? 0 : printsBefore);
   // New additions can mask a loss if we compare only the overall totals.
   const lost = replaces ? printsBefore - planned.reduce((sum, p) =>
     sum + (props.placedIds.has(p.assetId) ? p.copies : 0), 0) : 0;
-  const selectGroup = (next: keyof typeof groups) => {
-    setSelection(next);
+  const selectGroup = (next: keyof typeof groups | null) => {
+    setChoice(next);
     setConfirming(false);
   };
 
@@ -105,37 +126,21 @@ export function TripArranger(props: TripArrangerProps) {
       ) : (
         <>
           <div className="seg" role="group" aria-label="Photos to arrange" style={{ marginBottom: 8 }}>
-            {groups.added.length > 0 && (
-              <button
-                className={selection === "added" ? "active" : ""}
-                aria-pressed={selection === "added"}
-                onClick={() => selectGroup("added")}
-              >
-                Just added ({groups.added.length})
+            {SCOPES.map(({ id, title }) => (
+              <button key={id} className={selection === id ? "active" : ""}
+                aria-pressed={selection === id} disabled={!groups[id].length}
+                onClick={() => selectGroup(id)}>
+                {title} ({groups[id].length})
               </button>
-            )}
-            <button
-              className={selection === "unplaced" ? "active" : ""}
-              aria-pressed={selection === "unplaced"}
-              onClick={() => selectGroup("unplaced")}
-            >
-              All unplaced ({groups.unplaced.length})
-            </button>
-            <button
-              className={selection === "all" ? "active" : ""}
-              aria-pressed={selection === "all"}
-              onClick={() => selectGroup("all")}
-            >
-              All photos
-            </button>
+            ))}
           </div>
           <p className="hint">
-            {selection === "added"
-              ? "Only photos from your latest import."
-              : selection === "unplaced"
-                ? "Every photo in the shared tray that isn’t already in this journal."
-                : "The whole shared tray, including photos from other journals."}
+            {SCOPES.find(({ id }) => id === selection)?.note ??
+              "Choose the entire collection to use every photo in the tray, or close this window and add new photos."}
           </p>
+          {missing && <p className="warn" role="alert">
+            Some photos or layouts are missing. Reopen the journal before arranging.
+          </p>}
 
           <label className="field">
             Photo order
@@ -235,9 +240,10 @@ export function TripArranger(props: TripArrangerProps) {
 
           {confirming ? (
             <div className="confirm">
-              <b>Replace {props.existingSpreads === 1 ? "this spread" : `all ${props.existingSpreads} spreads`}?</b>
+              <b>Replace {props.spreads.length === 1 ? "this spread" : `all ${props.spreads.length} spreads`}?</b>
               <p>
-                Layouts and crops will be refitted. Undo restores them.
+                Photos keep their rotation, straightening and chosen cut shapes.
+                Crops adapt to new layouts. Undo restores your previous pages.
               </p>
               <p className={lost > 0 ? "warn" : undefined}>
                 {printCount(printsBefore)} before · {printsAfter} after.
@@ -248,6 +254,7 @@ export function TripArranger(props: TripArrangerProps) {
               <div className="row">
                 <button
                   className="grow danger"
+                  disabled={missing || report.spreads.length === 0}
                   onClick={() => {
                     setConfirming(false);
                     props.onArrange(report, scope);
@@ -264,14 +271,14 @@ export function TripArranger(props: TripArrangerProps) {
             <button
               className="primary"
               style={{ width: "100%", marginTop: 8 }}
-              disabled={report.spreads.length === 0}
+              disabled={missing || report.spreads.length === 0}
               onClick={() =>
                 replaces ? setConfirming(true) : props.onArrange(report, scope)
               }
             >
               {report.spreads.length === 0
                 ? photos.length === 0
-                  ? "Every photo is already placed"
+                  ? "Choose photos to arrange"
                   : "No layout fits these photos"
                 : `Arrange into ${report.spreads.length} spread${
                     report.spreads.length === 1 ? "" : "s"
@@ -283,7 +290,10 @@ export function TripArranger(props: TripArrangerProps) {
             <button
               className="ghost"
               style={{ width: "100%", marginTop: 6 }}
-              onClick={props.onUndo}
+              onClick={() => {
+                selectGroup(null);
+                props.onUndo();
+              }}
             >
               Undo arrange
             </button>

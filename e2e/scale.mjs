@@ -9,8 +9,11 @@
  * Run with a server up:  node e2e/scale.mjs [url]
  */
 import { dismissTour, launch } from "./browser.mjs";
+import { checkBorderBounds } from "./borderBounds.mjs";
 import { checkStickerFixes } from "./stickerFixes.mjs";
+import assert from "node:assert/strict";
 import { PDFDocument } from "pdf-lib";
+import { checkLandscape } from "./landscape.mjs";
 import { inflateSync } from "node:zlib";
 import { mkdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -384,10 +387,12 @@ const run = async () => {
     fail("scale-to-fit did not warn about losing true size");
   }
 
+  assert.equal(await page.getByRole("button", { name: "Download PDF at true size" }).count(), 0);
   const [fitDl] = await Promise.all([
-    page.waitForEvent("download", { timeout: 60000 }),
-    page.click('button:has-text("Download PDF at true size")'),
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Download scaled PDF" }).click(),
   ]);
+  assert.match(fitDl.suggestedFilename(), /-scaled-to-fit\.pdf$/);
   const fitPath = join(OUT, "sizer-fit.pdf");
   await fitDl.saveAs(fitPath);
   const fitted = await readPdf(fitPath);
@@ -456,7 +461,9 @@ const run = async () => {
   if (errors.length) fail(`console errors: ${errors.slice(0, 5).join(" | ")}`);
   else pass("no console errors");
 
+  await checkLandscape(browser, URL_);
   await checkStickerFixes(browser, URL_);
+  await checkBorderBounds(browser, URL_);
   await browser.close();
   console.log(failures === 0 ? "\nall scale-tool checks passed" : `\n${failures} check(s) failed`);
 };

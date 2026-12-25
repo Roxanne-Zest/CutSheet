@@ -82,6 +82,11 @@ export async function checkStorageFixes(browser, url) {
     await button(b, "Try the Amalfi Coast sample").click();
     await button(b, "Save a copy").waitFor();
     assert.deepEqual(await records(a), winner, "stale save on switching to sample was rejected");
+    // A reload cannot rebase stale edits onto a newer revision or discard them.
+    await b.reload();
+    await button(b, "Save a copy").waitFor();
+    assert.match(await button(b, "Project options").textContent(), /Other edits/);
+    assert.deepEqual(await records(b), winner, "restoring the stale draft preserved the winner");
     await button(b, "Save a copy").click();
     await b.getByText("Other edits (copy)", { exact: true }).waitFor();
     await saved(b);
@@ -106,8 +111,58 @@ export async function checkStorageFixes(browser, url) {
     await filled(b);
     assert.match(await button(b, "Project options").textContent(), /Keep these photos/);
     assert.deepEqual(await records(b), beforeClear, "pagehide and reload preserved the saved revision");
-    assert.deepEqual(errors, []);
     console.log("ok    a stale tab cannot clear the saved journal or its photos");
+
+    // Reload inside the 400 ms autosave window, with no wait for IndexedDB.
+    await rename(b, "Immediately reloaded");
+    await b.reload();
+    await saved(b);
+    assert.match(await button(b, "Project options").textContent(), /Immediately reloaded/);
+    await filled(b);
+    await b.locator(".jb-leaf .slot canvas").first().click();
+    await b.locator(".studio-inspector").getByRole("button", { name: "4", exact: true }).click();
+    await b.reload();
+    await saved(b);
+    await filled(b);
+    const after = await records(b);
+    const restored = after.projects.find((p) => p.name === "Immediately reloaded");
+    assert.equal(restored.spreads[0].placements[0].copies, 4, "restored the last copy count");
+    assert.equal(after.projects.length, 2, "recovery did not duplicate the project");
+    assert.equal(await b.evaluate(() => sessionStorage.getItem("cutsheet.pendingJournal")), null);
+    assert.deepEqual(errors, []);
+    console.log("ok    names and copy counts survive immediate reload without duplicate journals");
+
+    // One of two placed photos is then removed by a different tab. The stale
+    // tab's metadata backup must never resurrect the deleted image on reload.
+    const [chooser] = await Promise.all([b.waitForEvent("filechooser"), button(b, "Add photos").click()]);
+    await chooser.setFiles(fileURLToPath(new URL("../public/studio/amalfi-2.jpg", import.meta.url)));
+    await b.locator(".chip").nth(1).click();
+    await b.locator(".jb-leaf .slot").nth(1).click();
+    await b.locator(".jb-leaf .slot canvas").nth(1).waitFor();
+    await saved(b);
+    const c = await open();
+    await c.locator(".jb-leaf .slot canvas").nth(1).waitFor();
+    await button(b, "Remove amalfi-2.jpg").click();
+    await button(b, "Remove photo").click();
+    await b.locator(".chip").nth(1).waitFor({ state: "detached" });
+    await saved(b);
+    const afterRemoval = await records(b);
+    assert.equal(afterRemoval.photos.length, 1);
+    await rename(c, "Surviving edits");
+    await c.reload();
+    await button(c, "Save a copy without missing photos").waitFor();
+    assert.deepEqual(await records(c), afterRemoval, "the partial draft did not overwrite the winner");
+    await button(c, "Save a copy without missing photos").click();
+    await c.getByText("Surviving edits (copy)", { exact: true }).waitFor();
+    await saved(c);
+    const recovered = await records(c);
+    assert.deepEqual(recovered.photos, afterRemoval.photos);
+    const surviving = recovered.projects.find((p) => p.name === "Surviving edits (copy)");
+    assert.equal(surviving.spreads[0].placements.length, 1);
+    assert.equal(surviving.spreads[0].placements[0].copies, 4);
+    assert.deepEqual(recovered.projects.filter((p) => p.id !== surviving.id), afterRemoval.projects);
+    assert.deepEqual(errors, []);
+    console.log("ok    partial recovery keeps available photos in an explicit copy only");
   } finally {
     await context.close();
   }

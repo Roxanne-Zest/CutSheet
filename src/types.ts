@@ -162,6 +162,9 @@ export type Project = {
   spreads: Spread[];
   settings: OutputSettings;
   updatedAt: number;
+  /** Journal-specific records. These survive undo without adding undo steps. */
+  justAddedIds?: string[];
+  lastExport?: { signature: string; first: number; last: number };
 };
 
 export const DEFAULT_SETTINGS: OutputSettings = {

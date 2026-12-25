@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS, type Placement, type Project, type Spread } from "../types";
+import { buildPrintItems, printSignature } from "./printItems";
 import { editHistory, emptyHistory, reorder, swapSlots } from "./journalEdits";
 
 const photo: Placement = {
@@ -59,6 +60,33 @@ describe("edit history", () => {
   const initial = editHistory(emptyHistory, { kind: "reset", change: project });
   const edit = (name: string, time: number) => ({
     kind: "edit" as const, time, change: { ...project, name }, group: "title",
+  });
+
+  it("records the latest import and export without consuming undo or discarding redo", () => {
+    const renamed = editHistory(initial, edit("Holiday", 1));
+    const undone = editHistory(renamed, { kind: "undo" });
+    const patch = { justAddedIds: ["two"], lastExport: { signature: "printed", first: 2, last: 3 } };
+    const saved = editHistory(undone, { kind: "record", patch });
+    expect(saved.past).toHaveLength(0);
+    expect(saved.current).toMatchObject({ ...patch, name: project.name });
+    const redone = editHistory(saved, { kind: "redo" });
+    expect(redone.current).toMatchObject({ ...patch, name: "Holiday" });
+    expect(editHistory(redone, { kind: "undo" }).current).toMatchObject(patch);
+  });
+
+  it("compares the printable content independently of a rename, import or save", () => {
+    const items = buildPrintItems(project);
+    expect(items.length).toBeGreaterThan(0);
+    const original = printSignature(project, items);
+    const same = { ...project, justAddedIds: ["x"], name: "Trip", updatedAt: 2, settings: { ...project.settings } };
+    expect(printSignature(same, buildPrintItems(same))).toBe(original);
+    const rebuilt = { ...project, spreads: spreads.map((s) => ({ ...s, id: s.id + "-new" })) };
+    expect(printSignature(rebuilt, buildPrintItems(rebuilt))).toBe(original);
+    for (const change of [{ copies: 8 }, { rotation: 180 as const }, { shape: "circle" as const },
+      { crop: { ...items[0].crop, x: 0.1 } }]) {
+      const next = items.map((item, i) => i === 0 ? { ...item, ...change } : item);
+      expect(printSignature(project, next)).not.toBe(original);
+    }
   });
 
   it("coalesces rapid edits, supports redo and clears redo after a new edit", () => {
