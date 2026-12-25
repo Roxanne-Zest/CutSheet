@@ -1,7 +1,7 @@
 import { templateById } from "../data/templates";
 import { DEFAULT_SETTINGS } from "../types";
 import type { Asset, Project } from "../types";
-import { readImageMeta } from "./raster";
+import { readImageMeta } from "./photoImport";
 import { fillCrop } from "./geometry";
 
 const photos = [

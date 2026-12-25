@@ -9,6 +9,8 @@
  *
  * Run with a server up:  node e2e/tour.mjs [url]
  */
+import { checkRecovery } from "./recovery.mjs";
+import { checkLoading } from "./loading.mjs";
 import { launch } from "./browser.mjs";
 
 const URL_ = process.argv[2] ?? "http://localhost:5177/";
@@ -47,8 +49,7 @@ const onScreen = (s) =>
   s.card.x + s.card.w <= s.view.w + 0.5 &&
   s.card.y + s.card.h <= s.view.h + 0.5;
 
-const run = async () => {
-  const browser = await launch();
+const run = async (browser) => {
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
 
   const errors = [];
@@ -241,11 +242,20 @@ const run = async () => {
   if (errors.length) fail(`console errors: ${errors.join(" | ")}`);
   else pass("no console errors");
 
-  await browser.close();
+  // Vite's dev server serves source files individually. The chunk checks
+  // apply to the production build served in CI and by npm run preview.
+  if (await page.locator('script[type="module"][src^="/assets/"]').count()) {
+    await checkLoading(browser, URL_);
+    await checkRecovery(browser, URL_);
+  }
   console.log(failures === 0 ? "\nAll tour checks passed." : `\n${failures} check(s) failed.`);
 };
 
-run().catch((e) => {
-  console.error(e);
-  process.exitCode = 1;
-});
+// Never leave the browser process running after a failed assertion. CI
+// must receive the failure and logs even if a request is still pending.
+const browser = await launch();
+try {
+  await run(browser);
+} finally {
+  await browser.close();
+}

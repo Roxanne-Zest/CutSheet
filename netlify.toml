@@ -11,6 +11,13 @@
 # in the browser's IndexedDB and the PDF is built in the browser with pdf-lib,
 # so nothing is uploaded anywhere. Add [functions] here if that ever changes.
 
+# New module URLs on retry, including relative imports of shared dependencies.
+# Serve the same fingerprinted files without a redirect or a page reload.
+[[redirects]]
+  from = "/assets/retry/:attempt/:file"
+  to = "/assets/tools/current/:file"
+  status = 200
+
 [[redirects]]
   from = "/*"
   to = "/index.html"

@@ -1,15 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { modules } from "./lib/deferred";
+import { onDemand } from "./components/onDemand";
 import { Icon } from "./components/Icon";
-import { JournalApp } from "./JournalApp";
-import { ReferenceCardPanel } from "./components/ReferenceCardPanel";
-import { SheetSizerPanel } from "./components/SheetSizerPanel";
-import { CutPathPanel } from "./components/CutPathPanel";
 import { Licences } from "./components/Licences";
 import { Tour } from "./components/Tour";
 import { APP_NAME } from "./lib/app";
-import { MODES, isMode } from "./lib/modes";
+import { MODES, isMode, modeInfo } from "./lib/modes";
 import type { AppMode } from "./lib/modes";
 import { hasSeenTour, markTourSeen } from "./lib/tour";
 
@@ -44,6 +42,11 @@ const initialMode = (): AppMode => {
   return "journal";
 };
 
+const ReferenceCardPanel = onDemand(modeInfo("card").label, "ReferenceCardPanel", modules.card);
+const SheetSizerPanel = onDemand(modeInfo("sizer").label, "SheetSizerPanel", modules.sizer);
+const CutPathPanel = onDemand(modeInfo("cutpath").label, "CutPathPanel", modules.cutpath);
+const JournalApp = onDemand(modeInfo("journal").label, "JournalApp", modules.journal);
+
 const toolIcons: Record<AppMode, string> = {
   card: "printer",
   sizer: "ruler2",
@@ -77,13 +80,12 @@ function Workspace({ active, children }: { active: boolean; children: ReactNode 
 }
 
 export default function App() {
-  const [mode, setMode] = useState<AppMode>(initialMode);
   const [actionsRoot, setActionsRoot] = useState<HTMLDivElement | null>(null);
-  /**
-   * The tour opens by itself the first time and never again — it is an offer,
-   * not a gate. After that the Tour button is the only way back in.
-   */
-  const [touring, setTouring] = useState(false);
+  // Choose the first tour panel before mounting any workspace. Opening the
+  // saved journal first would start a second download and decode its photos.
+  const [touring, setTouring] = useState(() => !hasSeenTour());
+  const [savedMode] = useState(initialMode);
+  const [mode, setMode] = useState<AppMode>(touring ? "card" : savedMode);
   const [showLicences, setShowLicences] = useState(false);
   const licencesButton = useRef<HTMLButtonElement | null>(null);
   /**
@@ -91,10 +93,11 @@ export default function App() {
    * goes and would otherwise abandon you on the last one it visited, which for
    * somebody halfway through a journal is a tour that moved their work.
    */
-  const returnTo = useRef<AppMode | null>(null);
+  const returnTo = useRef<AppMode | null>(touring ? savedMode : null);
 
   const startTour = () => {
     returnTo.current = mode;
+    setMode("card");
     setTouring(true);
   };
 
@@ -105,19 +108,16 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (hasSeenTour()) return;
-    markTourSeen();
-    returnTo.current = initialMode();
-    setTouring(true);
-  }, []);
-
-  useEffect(() => {
+    if (touring) {
+      markTourSeen();
+      return;
+    }
     try {
       localStorage.setItem(STORAGE_KEY, mode);
     } catch {
       // Nothing to do — the mode just will not persist.
     }
-  }, [mode]);
+  }, [mode, touring]);
 
   const panels = {
     card: <ReferenceCardPanel />,

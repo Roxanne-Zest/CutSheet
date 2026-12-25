@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { modules } from "../lib/deferred";
 import { MeasureCanvas } from "./MeasureCanvas";
 import { StickerSamples } from "./StickerSamples";
 import type { Line } from "./MeasureCanvas";
@@ -14,7 +15,6 @@ import {
   printPercent,
 } from "../lib/sheetSizer";
 import type { OutputMode } from "../lib/sheetSizer";
-import { generateSizerPdf } from "../lib/sizerPdf";
 import { BAND_COLOR, BAND_LABEL } from "../lib/quality";
 import { round } from "../lib/units";
 import { axisOf } from "../lib/edgeSnap";
@@ -48,18 +48,19 @@ export function SheetSizerPanel() {
   /** For a PDF, trust the size the file states rather than measuring it. */
   const [useDeclared, setUseDeclared] = useState(true);
   const [embeddedDpi, setEmbeddedDpi] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"opening" | "exporting" | null>(null);
+  const exporting = busy === "exporting";
   const [error, setError] = useState<string | null>(null);
   const [over, setOver] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const openRequest = useRef(0);
 
   const open = async (source?: File | Promise<File>) => {
-    if (!source) return;
+    if (!source || exporting) return;
     const request = ++openRequest.current;
     const sample = source instanceof Promise;
     setError(null);
-    setBusy(true);
+    setBusy("opening");
     try {
       const loaded = await loadSheet(await source);
       if (request !== openRequest.current) return;
@@ -83,7 +84,7 @@ export function SheetSizerPanel() {
       const name = sample ? "the sample sheet" : source.name;
       setError(e instanceof Error ? `Could not open ${name}: ${e.message}` : `Could not open ${name}.`);
     } finally {
-      if (request === openRequest.current) setBusy(false);
+      if (request === openRequest.current) setBusy(null);
     }
   };
 
@@ -151,9 +152,12 @@ export function SheetSizerPanel() {
 
   const generate = async () => {
     if (busy || !sheet || !plan || !measurement) return;
-    setBusy(true);
+    setBusy("exporting");
     setError(null);
     try {
+      const { generateSizerPdf } = await modules.sizerPdf().catch(() => {
+        throw new Error("Could not load the PDF tools. Check your connection and try again.");
+      });
       const bytes = await generateSizerPdf({
         source: sheet.source,
         plan,
@@ -167,13 +171,13 @@ export function SheetSizerPanel() {
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not build the PDF.");
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
   return (
     <>
-      <main className="stage sizer-stage">
+      <main className="stage sizer-stage" inert={exporting}>
         {!sheet ? (
           <div
             className={`dropzone big${over ? " over" : ""}`}
@@ -222,13 +226,17 @@ export function SheetSizerPanel() {
           type="file"
           accept="image/*,application/pdf,.pdf"
           style={{ display: "none" }}
-          onChange={(e) => void open(e.target.files?.[0])}
+          onChange={(e) => {
+            void open(e.target.files?.[0]);
+            e.target.value = "";
+          }}
         />
       </main>
 
       <aside className="rail right">
-        <section data-tour="sizer-sheet">
+        <section data-tour="sizer-sheet" inert={exporting}>
           <h2>Sheet</h2>
+          {busy === "opening" && <p role="status">Opening sheet…</p>}
           {sheet ? (
             <>
               <div className="report">
@@ -264,7 +272,7 @@ export function SheetSizerPanel() {
 
         {sheet && (
           <>
-            <section data-tour="sizer-measure">
+            <section data-tour="sizer-measure" inert={exporting}>
               <h2>Measure</h2>
 
               {sheet.declared && (
@@ -408,6 +416,7 @@ export function SheetSizerPanel() {
                       {(["single", "tile", "fit"] as const).map((m) => (
                         <button
                           key={m}
+                          disabled={exporting}
                           className={mode === m ? (m === "fit" ? "active warn" : "active") : ""}
                           onClick={() => setMode(m)}
                           title={
@@ -433,6 +442,7 @@ export function SheetSizerPanel() {
                   <label className="check">
                     <input
                       type="checkbox"
+                      disabled={exporting}
                       checked={ruler}
                       onChange={(e) => setRuler(e.target.checked)}
                     />
@@ -447,6 +457,7 @@ export function SheetSizerPanel() {
                       </span>
                       <input
                         type="number"
+                        disabled={exporting}
                         value={embeddedDpi}
                         placeholder="e.g. 300"
                         onChange={(e) => setEmbeddedDpi(e.target.value)}
@@ -462,10 +473,11 @@ export function SheetSizerPanel() {
                   <button
                     className="primary"
                     style={{ width: "100%" }}
-                    disabled={busy}
+                    disabled={busy !== null}
+                    aria-live="polite"
                     onClick={() => void generate()}
                   >
-                    {busy ? "Building PDF…" : scaled ? "Download scaled PDF"
+                    {exporting ? "Building PDF…" : scaled ? "Download scaled PDF"
                       : cropped ? "Download cropped centre" : "Download PDF at true size"}
                   </button>
                 </>
@@ -475,7 +487,7 @@ export function SheetSizerPanel() {
                   arithmetic.
                 </p>
               )}
-              {error && <p className="hint warn">{error}</p>}
+              {error && <p className="hint warn" role="alert">{error}</p>}
             </section>
 
             <section>

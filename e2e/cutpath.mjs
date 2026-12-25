@@ -8,6 +8,8 @@
  *
  * Run with a server up:  node e2e/cutpath.mjs [url]
  */
+import { checkFit } from "./fit.mjs";
+import { checkTraceRecovery } from "./traceRecovery.mjs";
 import { dismissTour, launch } from "./browser.mjs";
 import { PDFDocument } from "pdf-lib";
 import { mkdirSync } from "node:fs";
@@ -743,6 +745,10 @@ const run = async () => {
   if (errors.length) fail(`console errors: ${errors.slice(0, 5).join(" | ")}`);
   else pass("no console errors");
 
+  await checkFit(browser, URL_);
+  if (await page.locator('script[type="module"][src^="/assets/"]').count()) {
+    await checkTraceRecovery(browser, URL_);
+  }
   await browser.close();
   console.log(failures === 0 ? "\nall cut-path checks passed" : `\n${failures} check(s) failed`);
 };

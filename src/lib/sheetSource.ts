@@ -1,5 +1,4 @@
-import { PDFDocument } from "pdf-lib";
-import { ptToMm, round } from "./units";
+import { modules } from "./deferred";
 import type { SizerSource } from "./sizerPdf";
 
 /**
@@ -32,25 +31,12 @@ export type LoadedSheet = {
 export const isPdf = (file: File): boolean =>
   file.type === "application/pdf" || /\.pdf$/i.test(file.name);
 
-/**
- * The physical size a PDF page declares. Read with pdf-lib, which is already a
- * dependency, so this costs nothing even when the preview renderer is not.
- */
-export const pdfPageSize = async (
-  bytes: Uint8Array,
-  pageIndex = 0,
-): Promise<{ w_mm: number; h_mm: number; pages: number; rotation: number }> => {
-  const doc = await PDFDocument.load(bytes);
-  const page = doc.getPage(Math.min(pageIndex, doc.getPageCount() - 1));
-  const { width, height } = page.getSize();
-  const rotation = (page.getRotation().angle % 360 + 360) % 360;
-  const swap = rotation === 90 || rotation === 270;
-  return {
-    rotation,
-    w_mm: round(ptToMm(swap ? height : width), 4),
-    h_mm: round(ptToMm(swap ? width : height), 4),
-    pages: doc.getPageCount(),
-  };
+/** Load pdf-lib only for PDFs. PNG and JPEG use the browser's image decoder. */
+export const pdfPageSize = async (bytes: Uint8Array, pageIndex = 0) => {
+  const reader = await modules.sheetPdfSize().catch(() => {
+    throw new Error("Could not load the PDF reader. Check your connection and try again.");
+  });
+  return reader.pdfPageSize(bytes, pageIndex);
 };
 
 const loadImage = async (file: File): Promise<LoadedSheet> => {
@@ -72,37 +58,46 @@ const loadImage = async (file: File): Promise<LoadedSheet> => {
  */
 const loadPdf = async (file: File, pageIndex: number): Promise<LoadedSheet> => {
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const declared = await pdfPageSize(bytes, pageIndex);
-
-  const pdfjs = await import("pdfjs-dist");
+  const [declared, pdfjs] = await Promise.all([
+    pdfPageSize(bytes, pageIndex),
+    modules.pdfReader().catch(() => {
+      throw new Error("Could not load the PDF preview. Check your connection and try again.");
+    }),
+  ]);
   pdfjs.GlobalWorkerOptions.workerSrc = new URL(
     "pdfjs-dist/build/pdf.worker.min.mjs",
     import.meta.url,
   ).toString();
 
   // pdfjs takes ownership of the buffer it is handed, so give it a copy.
-  const doc = await pdfjs.getDocument({ data: bytes.slice() }).promise;
-  const page = await doc.getPage(Math.min(pageIndex + 1, doc.numPages));
-  const viewport = page.getViewport({ scale: PDF_PREVIEW_DPI / 72 });
+  const task = pdfjs.getDocument({ data: bytes.slice() });
+  try {
+    const doc = await task.promise;
+    const page = await doc.getPage(Math.min(pageIndex + 1, doc.numPages));
+    const viewport = page.getViewport({ scale: PDF_PREVIEW_DPI / 72 });
 
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(viewport.width);
-  canvas.height = Math.round(viewport.height);
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Could not get a 2D canvas context");
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  await page.render({ canvasContext: ctx, viewport }).promise;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(viewport.width);
+    canvas.height = Math.round(viewport.height);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Could not get a 2D canvas context");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: ctx, viewport }).promise;
 
-  return {
-    name: file.name,
-    bitmap: canvas,
-    w_px: canvas.width,
-    h_px: canvas.height,
-    source: { kind: "pdf", bytes, pageIndex, rotation: declared.rotation },
-    declared: { w_mm: declared.w_mm, h_mm: declared.h_mm, from: "the PDF's own page size" },
-    pages: declared.pages,
-  };
+    return {
+      name: file.name,
+      bitmap: canvas,
+      w_px: canvas.width,
+      h_px: canvas.height,
+      source: { kind: "pdf", bytes, pageIndex, rotation: declared.rotation },
+      declared: { w_mm: declared.w_mm, h_mm: declared.h_mm, from: "the PDF's own page size" },
+      pages: declared.pages,
+    };
+  } finally {
+    // The canvas and original bytes are all the editor keeps.
+    await task.destroy();
+  }
 };
 
 export const loadSheet = async (file: File, pageIndex = 0): Promise<LoadedSheet> =>

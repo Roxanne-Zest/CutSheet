@@ -1,7 +1,4 @@
 import type { Crop, Quarter, SlotShape } from "../types";
-import { mmToPx } from "./units";
-import { SIG_SIZE, signatureOf } from "./dedupe";
-import type { Signature } from "./dedupe";
 
 /**
  * Canvas rendering for a single cropped photo.
@@ -128,106 +125,6 @@ export const drawCropped = (
   ctx.restore();
 };
 
-const makeCanvas = (w: number, h: number): HTMLCanvasElement => {
-  const c = document.createElement("canvas");
-  c.width = w;
-  c.height = h;
-  return c;
-};
-
-export type RasterResult = {
-  bytes: Uint8Array;
-  widthPx: number;
-  heightPx: number;
-  dpi: number;
-};
-
-/**
- * Rasterise one print item to JPEG bytes at up to 300 dpi.
- *
- * Resolution is capped at what the source crop actually contains — the app
- * never invents pixels. If that lands under 300 dpi the quality dot already
- * said so at drop time.
- */
-export const rasterizeItem = async (
-  src: Source,
-  o: {
-    crop: Crop;
-    rotation: Quarter;
-    straighten_deg: number;
-    shape: SlotShape;
-    w_mm: number;
-    h_mm: number;
-    bleed_mm: number;
-    dpi?: number;
-    quality?: number;
-  },
-): Promise<RasterResult> => {
-  const dpi = o.dpi ?? 300;
-  const { iw } = orientedDims(src, o.rotation);
-  const availablePx = o.crop.w * iw;
-
-  const wantPx = mmToPx(o.w_mm, dpi);
-  const finishedW = Math.max(1, Math.round(Math.min(wantPx, availablePx)));
-  const pxPerMm = finishedW / o.w_mm;
-  const finishedH = Math.max(1, Math.round(pxPerMm * o.h_mm));
-  const bleedPx = Math.round(pxPerMm * o.bleed_mm);
-
-  const canvas = makeCanvas(finishedW + 2 * bleedPx, finishedH + 2 * bleedPx);
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Could not get a 2D canvas context");
-
-  drawCropped(ctx, src, {
-    crop: o.crop,
-    rotation: o.rotation,
-    straighten_deg: o.straighten_deg,
-    shape: o.shape,
-    outW: finishedW,
-    outH: finishedH,
-    bleedPx,
-  });
-
-  const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(resolve, "image/jpeg", o.quality ?? 0.92),
-  );
-  if (!blob) throw new Error("Could not encode the photo for the PDF");
-
-  return {
-    bytes: new Uint8Array(await blob.arrayBuffer()),
-    widthPx: canvas.width,
-    heightPx: canvas.height,
-    dpi: pxPerMm * 25.4,
-  };
-};
-
-/**
- * A photo boiled down to a small grayscale square, which is all the
- * near-duplicate signature needs — see `dedupe.ts` for what is done with it.
- *
- * The browser's own downscale does the averaging, so this costs one draw of a
- * 12 MP photo into a 64 px box rather than a pass over twelve million pixels.
- */
-export const graySquare = (src: CanvasImageSource, w: number, h: number): Uint8Array => {
-  const c = document.createElement("canvas");
-  c.width = SIG_SIZE;
-  c.height = SIG_SIZE;
-  const ctx = c.getContext("2d", { willReadFrequently: true });
-  if (!ctx) return new Uint8Array(0);
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = "high";
-  // Squashed to a square rather than cropped: the whole frame is what is being
-  // compared, and both photos are squashed the same way.
-  ctx.drawImage(src, 0, 0, w, h, 0, 0, SIG_SIZE, SIG_SIZE);
-
-  const px = ctx.getImageData(0, 0, SIG_SIZE, SIG_SIZE).data;
-  const gray = new Uint8Array(SIG_SIZE * SIG_SIZE);
-  for (let i = 0; i < gray.length; i++) {
-    // Rec. 601 luma, the same weighting the eye uses for brightness.
-    gray[i] = (px[i * 4] * 77 + px[i * 4 + 1] * 150 + px[i * 4 + 2] * 29) >> 8;
-  }
-  return gray;
-};
-
 /** Decode an asset blob once and keep it around for redraws. */
 export const loadSource = async (blob: Blob): Promise<Source> => {
   const bitmap = await createImageBitmap(blob);
@@ -241,24 +138,4 @@ export const readImageSize = async (
   const size = { w_px: bmp.width, h_px: bmp.height };
   bmp.close();
   return size;
-};
-
-/**
- * Size and near-duplicate signature from one decode.
- *
- * Importing a trip decodes two hundred photos; doing it twice to answer two
- * questions would be two hundred decodes wasted.
- */
-export const readImageMeta = async (
-  blob: Blob,
-): Promise<{ w_px: number; h_px: number } & Partial<Signature>> => {
-  const bmp = await createImageBitmap(blob);
-  const size = { w_px: bmp.width, h_px: bmp.height };
-  try {
-    const gray = graySquare(bmp, bmp.width, bmp.height);
-    if (gray.length > 0) return { ...size, ...signatureOf(gray, SIG_SIZE, SIG_SIZE) };
-    return size;
-  } finally {
-    bmp.close();
-  }
 };

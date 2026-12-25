@@ -43,6 +43,7 @@ export function ReferenceCardPanel() {
   );
 
   const generate = async () => {
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -128,6 +129,7 @@ export function ReferenceCardPanel() {
           <label className="check">
             <input
               type="checkbox"
+              disabled={busy}
               checked={punchMode}
               onChange={(e) => setPunchMode(e.target.checked)}
             />
@@ -154,6 +156,7 @@ export function ReferenceCardPanel() {
                 step="0.1"
                 min="0.1"
                 max={MAX_CUSTOM_MM}
+                disabled={busy}
                 value={custom}
                 placeholder="e.g. 13.5"
                 onChange={(e) => setCustom(e.target.value)}
@@ -163,7 +166,7 @@ export function ReferenceCardPanel() {
             </div>
           </div>
           <label className="check">
-            <input type="checkbox" checked={row} onChange={(e) => setRow(e.target.checked)} />
+            <input type="checkbox" disabled={busy} checked={row} onChange={(e) => setRow(e.target.checked)} />
             Repeat in a row of {CUSTOM_ROW_COUNT}
           </label>
           <p className="hint">
@@ -196,11 +199,12 @@ export function ReferenceCardPanel() {
             className="primary"
             style={{ width: "100%" }}
             disabled={busy}
+            aria-live="polite"
             onClick={() => void generate()}
           >
             {busy ? "Building card…" : "Download reference card"}
           </button>
-          {error && <p className="hint warn">{error}</p>}
+          {error && <p role="alert" className="hint warn">{error}</p>}
           <p className="hint">
             Print at 100% / Actual Size with &ldquo;Fit to page&rdquo; off. Then measure the
             100 mm rule. If it is not 100 mm, your printer is scaling and nothing else in

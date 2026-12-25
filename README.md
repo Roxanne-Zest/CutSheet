@@ -77,7 +77,15 @@ sheet. **Scale to fit** shows the smaller print size before download.
 **One sheet** warns if the edges will be cropped. Landscape PDF artwork
 turns with its frame. In **Cut path**, enter the width of the whole source
 image. A new border can extend outside that image. Check the finished
-dimensions in the preview.
+dimensions in the preview. A border chosen during the first trace is applied
+before exports become available. If tracing fails, **Retry trace** keeps the
+artwork and your settings.
+
+Cut path checks the finished shape, including any border, before making a
+PDF. On A4, the trim guide allows 186 × 255 mm after margins and the footer.
+The marked PDF allows 180 × 219 mm to keep clear of the registration marks.
+If the cut is too large, reduce the width or border, or keep the full size
+using SVG or PNG. The PDF options never shrink artwork to fit.
 
 ### Arranging a trip
 
@@ -141,10 +149,35 @@ npm run build
 No backend. Everything runs in the browser; projects and photos live in
 IndexedDB.
 
+### Loading tools
+
+Only the selected tool downloads on startup. The first tour starts directly
+on Reference card. Returning visitors open their last tool. During a visit,
+switching tools keeps the previous workspace and its edits in memory.
+A tool that fails to download offers **Try again** without reloading the app.
+Failed PDF exports can be retried with the same download button. The retry
+loads fresh copies of the affected code and its dependencies. Journal also
+waits for its stylesheet before showing the editor.
+
+- Journal opens saved work using the browser's image decoder. Photo metadata,
+  duplicate checks, Arrange a trip and sample images load when needed.
+  The print preview and cut guide use the same packing code as the PDF.
+- PDF generation loads on download. Sheet sizer also needs the PDF libraries
+  to open PDF artwork. Its PDF.js worker only runs for PDF input.
+- Cut path loads its image processing code and starts tracing on the first
+  sticker. PNG and SVG exports can run without a PDF writer.
+
+Previously unused features need a connection to fetch their code. Photos and
+projects stay on the device.
+
 ## Deploying
 
-Netlify, git-push deploys from `main`. Config is in `netlify.toml`, so the
-Netlify UI needs nothing set by hand:
+Netlify deploys from `main` using the settings in `netlify.toml`.
+
+Keep the internal rewrite from `/assets/retry/:attempt/:file` to
+`/assets/tools/current/:file` before the fallback to `index.html`. Each
+attempt needs a fresh URL for relative imports. Vite preview applies the
+same rewrite for local production tests.
 
 1. Netlify → Add new site → Import from Git → this repo
 2. Leave build command and publish directory blank — `netlify.toml` sets them
@@ -195,7 +228,7 @@ npm run e2e              # journal: drives the UI, generates a PDF, measures it
 npm run e2e:scale        # reference card + sheet sizer, same treatment
 npm run e2e:cutpath      # cut path builder, against a wobbly-bordered sticker
 npm run e2e:trip         # arranging a trip: real JPEGs with real EXIF, in the wrong order
-npm run e2e:tour         # the guided tour: every step spotlights a control that exists
+npm run e2e:tour         # guided tour and on-demand loading in the production build
 npm run e2e:licences     # the licences page: notices present, focus returned on close
 npm run e2e:render       # renders the PDF pages to e2e-out/*.png to look at
 ```
@@ -204,7 +237,12 @@ The journal tests exercise concurrent saves, rapid reloads, journal switching,
 sample isolation, undo and redo, paper savings, PDF checks and cutting progress.
 Trip tests cover all three photo choices and repeated placements. Scale tests
 render the downloaded PDF to check both ends of a landscape sheet and measure
-the visible colour in exported stickers. CI runs lint, the unit tests, the
+the visible colour in exported stickers. On the production build, the tour
+suite counts JavaScript across all startup requests for each tool. It tests
+delayed panel loading, broken stylesheets and modules, retained edits and
+cancellation during PDF loading. Cut path tests also interrupt a worker,
+measure a border chosen during tracing and verify oversized PDF protection.
+CI runs lint, the unit tests, the
 build and every script above on each pull request. Unit tests run one file
 at a time to reduce CPU contention during border measurements.
 
@@ -245,6 +283,9 @@ at a time to reduce CPU contention during border measurements.
 | `lib/printItems.ts` | Spreads → one flat `PrintItem` list |
 | `lib/packer.ts` | Shelf packer: full-width rows for a guillotine |
 | `lib/raster.ts` | Canvas rendering, shared by preview and PDF |
+| `lib/photoImport.ts` | Photo metadata and near-duplicate signatures |
+| `lib/packProject.ts` | Shared layout for the preview, cut guide and PDF |
+| `lib/pdfRaster.ts` | High-resolution photo output for the journal PDF |
 | `lib/pdf.ts` | A4 output: layout plan, sheets, ruler, crop marks |
 | `lib/db.ts` | IndexedDB persistence |
 

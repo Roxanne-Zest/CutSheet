@@ -85,13 +85,13 @@ export function Tour(props: TourProps) {
    * catch where it settles rather than where it set off from.
    */
   useLayoutEffect(() => {
-    let found = false;
+    let anchor: Element | null = null;
     const timers: number[] = [];
 
     const attempt = () => {
       const el = findAnchor(step.anchor);
-      if (el && !found) {
-        found = true;
+      anchor = el;
+      if (el) {
         el.scrollIntoView({ block: "center", inline: "nearest" });
         timers.push(window.setTimeout(measure, 140), window.setTimeout(measure, 420));
       }
@@ -99,8 +99,10 @@ export function Tour(props: TourProps) {
     };
 
     attempt();
+    // A fallback (for example the toolbar) can be ready before the tool's
+    // own controls. Move to the preferred target as soon as it mounts.
     const observer = new MutationObserver(() => {
-      if (!found) attempt();
+      if (findAnchor(step.anchor) !== anchor) attempt();
     });
     observer.observe(document.body, { childList: true, subtree: true });
 
