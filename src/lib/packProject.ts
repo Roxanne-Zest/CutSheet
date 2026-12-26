@@ -19,17 +19,23 @@ export const packProject = (
     return { ...i, w_mm: s.w, h_mm: s.h };
   });
   const units = toPackUnits(printed);
-  const result = pack(units, options);
-  // On 7 × 5 paper, for example, two 61.5 × 92.5 mm prints can sit
-  // side by side but cannot stack. Keep the original order on ties.
-  if (journalPaper(paperSize).id !== "a4" && allowRotate && result.sheets > 1 && !result.unplaceable.length) {
-    const narrow = { ...options, preferNarrow: true };
-    const alternative = pack(units, narrow);
-    if (!alternative.unplaceable.length && alternative.sheets < result.sheets) {
-      return { result: alternative, options: narrow };
+  let best = { result: pack(units, options), options };
+  if (!allowRotate || best.result.sheets <= 1 || best.result.unplaceable.length) return best;
+
+  // Rotation is optional. Only replace a complete layout if it saves paper,
+  // preserving the previous sheet order and cuts on ties.
+  const compare = (candidate: PackOptions) => {
+    const result = pack(units, candidate);
+    if (!result.unplaceable.length && result.sheets < best.result.sheets) {
+      best = { result, options: candidate };
     }
-  }
-  return { result, options };
+  };
+  // On 7 × 5 paper, for example, two 61.5 × 92.5 mm prints can sit
+  // side by side but cannot stack.
+  if (journalPaper(paperSize).id !== "a4") compare({ ...options, preferNarrow: true });
+  // A mix of landscape and portrait prints can fit better as designed.
+  if (best.result.sheets > 1) compare({ ...options, allowRotate: false });
+  return best;
 };
 
 /** A one-click repair must fit every copy at its original size. */

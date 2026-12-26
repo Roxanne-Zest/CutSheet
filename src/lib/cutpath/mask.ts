@@ -16,38 +16,30 @@ const MAX_RGB_DIST = Math.sqrt(3 * 255 * 255);
 
 export type Rgba = { data: Uint8ClampedArray; w: number; h: number };
 
+// Slider moves transfer fresh buffers. Only reuse work for identical pixels:
+// a transparent sheet of black stickers can differ solely in the alpha bytes.
+const samePixels = (a: Rgba, b: Rgba): boolean => {
+  if (a.w !== b.w || a.h !== b.h || a.data.length !== b.data.length) return false;
+  for (let i = 0; i < a.data.length; i++) if (a.data[i] !== b.data[i]) return false;
+  return true;
+};
+
+export const cacheByPixels = <T>(make: (img: Rgba) => T) => {
+  let last: { source: Rgba; value: T } | undefined;
+  return (img: Rgba): T => {
+    if (!last || !samePixels(last.source, img)) {
+      last = { source: { ...img, data: img.data.slice() }, value: make(img) };
+    }
+    return last.value;
+  };
+};
+
 /**
  * 3x3 median filter. Always on, never a control — JPEG artefacts around a
  * sticker edge are ringing, and ringing is exactly what a median kills without
  * moving the edge itself.
  */
-/**
- * A cheap identity for an image: its size and a few thousand sampled bytes.
- * Enough to tell "the same picture again" from "a different one", which is all
- * the caches keyed on it need — every slider move re-sends identical pixels.
- */
-export const fingerprint = (img: Rgba): string => {
-  let hash = 2166136261;
-  const step = Math.max(4, Math.floor(img.data.length / 4096) | 3) + 1;
-  for (let i = 0; i < img.data.length; i += step) {
-    hash = Math.imul(hash ^ img.data[i], 16777619);
-  }
-  return `${img.w}x${img.h}:${hash >>> 0}`;
-};
-
-let lastMedian: { key: string; out: Rgba } | null = null;
-
-export const medianFilter3 = (img: Rgba): Rgba => {
-  // The filter is the slowest single step and its input never changes while
-  // someone drags a slider, so the last answer is kept.
-  const key = fingerprint(img);
-  if (lastMedian?.key === key) return lastMedian.out;
-  const out = medianFilter3Raw(img);
-  lastMedian = { key, out };
-  return out;
-};
-
-const medianFilter3Raw = (img: Rgba): Rgba => {
+export const medianFilter3 = cacheByPixels((img: Rgba): Rgba => {
   const { w, h, data } = img;
   const out = new Uint8ClampedArray(data.length);
   const window = new Uint8Array(9);
@@ -73,7 +65,7 @@ const medianFilter3Raw = (img: Rgba): Rgba => {
     }
   }
   return { data: out, w, h };
-};
+});
 
 /**
  * Is the alpha channel a clean cut-out — a real share of the image fully clear?

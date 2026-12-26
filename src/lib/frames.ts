@@ -1,6 +1,6 @@
 import type { Crop, FrameWidth, JournalFormat, Slot, Spread } from "../types";
 import { templateById } from "../data/templates";
-import { setZoom, zoomOf } from "./geometry";
+import { normalizeCrop, setZoom, zoomOf } from "./geometry";
 import type { CropContext } from "./geometry";
 import { spreadTemplate } from "./printItems";
 import { round } from "./units";
@@ -44,6 +44,16 @@ export function moveEdge(spread: Spread, format: JournalFormat, slot: Slot, edge
 /** Fit the new aspect around the current subject without accumulating zoom during a drag. */
 export function frameCrop(crop: Crop, ctx: CropContext, aspect: number) {
   return setZoom(crop, { ...ctx, aspect }, zoomOf(crop, ctx));
+}
+
+/** A moved photo carries its previous frame's aspect in oriented pixel space.
+ * Recover zoom there before fitting the new frame, even after a swap or reset. */
+export function refitCrop(crop: Crop, ctx: CropContext): Crop {
+  const aspect = (crop.w * ctx.iw) / (crop.h * ctx.ih);
+  if (!Number.isFinite(aspect) || aspect <= 0 || Math.abs(ctx.aspect - aspect) < 1e-9) {
+    return normalizeCrop(crop, ctx);
+  }
+  return frameCrop(crop, { ...ctx, aspect }, ctx.aspect);
 }
 
 export function setFrame(page: Spread, id: string, size?: FrameWidth): Spread {

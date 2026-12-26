@@ -32,6 +32,8 @@ Print at 100% → guillotine
    **Just added** appends unused photos from your latest import to the existing
    pages. That batch stays with this journal through Undo and reload.
    **This journal only** rearranges photos already on these pages.
+   **Keep my current order** reads each page from left to right, then down.
+   A hero below a row of photos comes after that row.
    **Entire photo collection** includes the shared tray, even photos used in
    other journals. You have to select this option yourself. The other journals
    stay intact. Rearranging keeps requested copies, individual rotations,
@@ -50,7 +52,8 @@ Print at 100% → guillotine
    export just the photo sheets. Print the indicated pages at 100% / Actual size.
 3. **Cut guide** highlights each horizontal cut, then each strip in order.
    Select a print to see **Where it goes**, then **Back to sheet** to resume
-   the same step. **Show cut guide** takes you there after download.
+   the same step. **Show cut guide** after a download starts at sheet one,
+   even if you previewed a later sheet.
    The journal remembers the last exported layout, even after reloading.
    If you change what will print, download the new PDF before following
    the updated guide. The pink highlights stay on screen.
@@ -78,8 +81,10 @@ sheet. **Scale to fit** shows the smaller print size before download.
 turns with its frame. In **Cut path**, enter the width of the whole source
 image. A new border can extend outside that image. Check the finished
 dimensions in the preview. A border chosen during the first trace is applied
-before exports become available. If tracing fails, **Retry trace** keeps the
-artwork and your settings.
+before exports become available. If a detected sticker loses its cut line,
+export pauses. Check the width of the whole sheet and adjust the border or
+blade radius until each sticker has a cut line. If tracing fails, **Retry
+trace** keeps the artwork and your settings.
 
 Cut path checks the finished shape, including any border, before making a
 PDF. On A4, the trim guide allows 186 × 255 mm after margins and the footer.
@@ -104,7 +109,8 @@ at their chosen size. Change **Journal size** only if the book itself changes.
 The inch sizes use landscape sheets to make room for the 100 mm rule.
 The available space already accounts for the margins and ruler. Bleed and
 gaps take space inside that area. **Rotate to fit** can turn individual
-prints on paper while keeping their orientation in the journal.
+prints on paper while keeping their orientation in the journal. If the
+unrotated photos fit on fewer sheets, the app uses that arrangement.
 
 If even one print is too big, the app lists the affected pages and pauses
 printing and cutting. Select a photo to edit it or use the suggested
@@ -122,7 +128,8 @@ select it in **Print sheets** or **Cut guide**.
 Select a numbered thumbnail under the book. **Layouts** opens in **Change layout**
 mode for that page. On smaller screens, tap **Layout** below the book to open
 the same controls. Choosing a layout updates the selected page. If photos
-would lose their slots, you can cancel. Use **Add spread** to append a page.
+would lose their slots, you can cancel. Moving a photo cancels a pending
+change so you can check the updated count. Use **Add spread** to append a page.
 **Delete** beside the page number removes that page after confirmation. Its
 photos stay in the tray and **Undo** restores the page.
 
@@ -134,6 +141,7 @@ two or three smaller photos above the main image. **Washi & stickers** has
 The coloured guides appear only in the editor. They reserve space without
 adding anything to the photo sheets.
 
+Trying another layout or swapping photos keeps each photo's zoom level.
 Select a photo and choose **Turn & fill** to rotate it a quarter turn and
 reset the zoom to fill its frame. Different proportions will crop the edges.
 For a wider or narrower photo, select **Resize frame** and drag either side.

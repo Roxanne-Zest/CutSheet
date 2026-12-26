@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { Asset, PrintItem, Spread, Template } from "../types";
-import { arrangeTrip, DEFAULT_ARRANGE } from "../lib/autoLayout";
+import { arrangeTrip, DEFAULT_ARRANGE, placementsInReadingOrder } from "../lib/autoLayout";
 import type { ArrangeOptions, ArrangeReport, TripPhoto } from "../lib/autoLayout";
 
 /**
@@ -77,14 +77,9 @@ export function TripArranger(props: TripArrangerProps) {
   const [confirming, setConfirming] = useState(false);
   const photos = selection ? groups[selection] : NO_PHOTOS;
   const scope = selection === "added" ? "unplaced" : "all";
-  const existing = useMemo(() => {
-    if (scope !== "all") return undefined;
-    // Keep print order, but take edits from the actual placement. PrintItem
-    // includes inherited shapes that must stay responsive to global settings.
-    const bySpread = new Map(props.spreads.map((s) => [s.id, s.placements]));
-    return props.items.flatMap(({ fromSpread, fromSlot }) =>
-      bySpread.get(fromSpread)?.filter((p) => p.slotId === fromSlot) ?? []);
-  }, [scope, props.items, props.spreads]);
+  const existing = useMemo(() =>
+    scope === "all" ? placementsInReadingOrder(props.spreads) : undefined,
+    [scope, props.spreads]);
   const missing = groups.journal.length !== props.placedIds.size ||
     props.items.length !== props.spreads.reduce((n, spread) => n + spread.placements.length, 0);
 

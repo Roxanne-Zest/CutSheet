@@ -25,7 +25,7 @@ import {
 } from "./lib/geometry";
 import type { CropContext } from "./lib/geometry";
 import { buildPrintItems, printSignature, resolveShape, spreadTemplate } from "./lib/printItems";
-import { frameCrop, setFrame } from "./lib/frames";
+import { frameCrop, refitCrop, setFrame } from "./lib/frames";
 import { dropCount, formatChangeDrops, remapTemplate } from "./lib/layoutChange";
 import { packProject } from "./lib/packProject";
 import { journalPaper, sheetCount, type PaperSize } from "./lib/journalPaper";
@@ -276,7 +276,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
         const size = dims.get(p.assetId);
         if (!slot || !size) return p;
         const ctx = cropContextFor(p, size, slot);
-        const fixed = normalizeCrop(p.crop, ctx);
+        const fixed = refitCrop(p.crop, ctx);
         const drifted =
           Math.abs(fixed.x - p.crop.x) > 1e-9 ||
           Math.abs(fixed.y - p.crop.y) > 1e-9 ||
@@ -291,18 +291,18 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
     if (dirty) dispatch({ kind: "normalise", project: { ...project, spreads } });
   }, [project, dims]);
 
-  // Add mode and any removal warning belong to the current page only.
-  useEffect(() => {
+  // A warning only covers the arrangement the user saw. A swap, move or
+  // removal can change which photos would be dropped, even on the same page.
+  useLayoutEffect(() => {
     setGalleryMode("change");
     setPending(null);
-  }, [spreadId]);
+  }, [spreadId, project?.spreads]);
 
   const photoNames = useMemo(() => new Map(assets.map((a) => [a.id, a.name])), [assets]);
   const items = useMemo(() => (project ? buildPrintItems(project) : []), [project]);
 
   const signature = useMemo(() => project ? printSignature(project, items) : "", [project, items]);
   const ready = project?.lastExport;
-  const needsExport = !!ready && ready.signature !== signature;
   const missingAssets = items.some((p) => !dims.has(p.assetId));
 
   const paper = journalPaper(project?.settings.paperSize);
@@ -319,6 +319,9 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
         : null,
     [items, project, paper],
   );
+  // An older version may have used more sheets for the same print settings.
+  // Never pair that PDF with a newly compacted cut guide.
+  const needsExport = !!ready && (ready.signature !== signature || ready.last - ready.first + 1 !== packed?.sheets);
 
   /** Photos already sitting in a slot, so an arrange can leave them alone. */
   const placedIds = useMemo(() => {
@@ -361,6 +364,9 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
   };
 
   const showPage = (id: string | null) => {
+    // Selecting a slot on the current page is also a return to editing it.
+    setGalleryMode("change");
+    setPending(null);
     setSpreadId(id);
     setSlotId(null);
     setAssetId(null);
@@ -758,6 +764,8 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
       dispatch({ kind: "record", patch: { lastExport: {
         signature, first: res.planSheets + 1, last: res.planSheets + res.sheets,
       } } });
+      // Browsing a preview before downloading doesn't mean those sheets were cut.
+      setCutPosition(null);
       setShowReceipt(true);
     } catch (e) {
       if (!job.signal.aborted) setError(e instanceof Error ? e.message : "Could not build the PDF.");
@@ -1168,8 +1176,6 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
                   `crop:${target.spreadId}:${target.slotId}`)}
                 onPage={(id) => {
                   showPage(id);
-                  setGalleryMode("change");
-                  setPending(null);
                   setPanel("layouts");
                 }}
                 onMove={(id, index) => {
@@ -1216,7 +1222,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
           onLocate={(item) => {
             navigate("arrange");
             setOverview(false);
-            setSpreadId(item.fromSpread);
+            showPage(item.fromSpread);
             setSlotId(item.fromSlot);
           }}
         />
@@ -1313,7 +1319,11 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
                 ? `page ${ready.first}` : `pages ${ready.first}–${ready.last}`} on photo paper at 100%.
                 The layout plan comes first.</>))}
           {!reading && !error && ready && view !== "cut" &&
-            <button className="receipt-guide" onClick={() => { setShowReceipt(false); navigate("cut"); }}>
+            <button className="receipt-guide" onClick={() => {
+              setShowReceipt(false);
+              setCutPosition(null);
+              navigate("cut");
+            }}>
               Show cut guide
             </button>}
           {!reading && <button onClick={() => { setShowReceipt(false); setError(null); }} aria-label="Dismiss">
