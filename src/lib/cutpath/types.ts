@@ -107,6 +107,9 @@ export const KEEP_BORDER: Pick<CutPathSettings, "target" | "border_mm" | "bladeR
 
 export type CutPathStats = {
   stickers: number;
+  /** Sticker groups found before inset and blade cleanup, and those lost to it. */
+  detectedStickers: number;
+  missingStickers: number;
   /** What the cut followed — the answer `auto` came to, or the one that was set. */
   target: CutTarget;
   /** The border and background tolerance actually used, so the sliders can show them. */
