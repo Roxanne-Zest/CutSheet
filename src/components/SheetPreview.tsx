@@ -6,6 +6,7 @@ import type { Source } from "../lib/raster";
 import { shapeSvgPath } from "../lib/pdfPaths";
 import { journalPaper, SMALL_PRINT_AT_100 } from "../lib/journalPaper";
 import { ptToMm } from "../lib/units";
+import { printLabel } from "../lib/printLabel";
 import { PRINT_AT_100, RULER_CHECK } from "../lib/printInstructions";
 
 // Bounded screen resolution. The PDF rasteriser chooses its own print resolution.
@@ -113,9 +114,15 @@ export function SheetPreview({ project, sheet, step, sources, onLocate, labelsIn
           if (step?.strip && !step.strip.prints.includes(p)) {
             return <rect key={p.label} x={p.x} y={p.y} width={p.w} height={p.h} fill="#fff" opacity=".8" />;
           }
-          return (idLabels || step?.strip) && (
-            <text key={p.label} x={p.x + 1} y={p.y + (labelsInGap ? -0.7 : 2.4)}
-              fill="#172432" fontSize="2" stroke="white" strokeWidth="1" paintOrder="stroke">{p.label}</text>
+          if (!idLabels && !step?.strip) return null;
+          const id = printLabel(p, p.label, labelsInGap, bleed_mm);
+          return (
+            <g key={p.label}>
+              {!labelsInGap && <rect x={id.x} y={id.y} width={id.chipW} height={id.chipH} fill="white" opacity=".82" />}
+              <text x={id.textX} y={id.textY} fontSize={ptToMm(id.size)} fill="#172432"
+                textLength={id.width} lengthAdjust="spacingAndGlyphs"
+                transform={id.vertical ? `rotate(90 ${id.textX} ${id.textY})` : undefined}>{p.label}</text>
+            </g>
           );
         })}
         {paper.id === "a4" ? <g fontSize="2.2" fill="#293f58">

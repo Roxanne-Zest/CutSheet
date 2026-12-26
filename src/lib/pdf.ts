@@ -1,4 +1,4 @@
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { PDFDocument, StandardFonts, degrees, rgb } from "pdf-lib";
 import type { PDFFont, PDFImage } from "pdf-lib";
 import type { PrintItem, Project, SheetPlacement, Slot } from "../types";
 import { formatById } from "../data/templates";
@@ -9,6 +9,7 @@ import { packProject } from "./packProject";
 import { contentArea, pack } from "./packer";
 import type { PackOptions, PackResult } from "./packer";
 import { effectiveGap, labelsFitGap, printedSize, spreadTemplate } from "./printItems";
+import { printLabel } from "./printLabel";
 import { rasterizeItem } from "./pdfRaster";
 import type { Source } from "./raster";
 import { rectSvgPath, shapeSvgPath } from "./pdfPaths";
@@ -145,16 +146,19 @@ const drawIdLabel = (
   label: string,
   box: PlacedBox,
   gap_mm: number,
+  bleed_mm: number,
 ): void => {
-  if (labelsFitGap(gap_mm)) {
-    // There is a real gutter — put the label in it.
-    d.text(label, box.x + 0.3, box.y - 0.7, font, 5, MUTED);
-    return;
+  const inGap = labelsFitGap(gap_mm);
+  const p = printLabel(box, label, inGap, bleed_mm, d.textW(label, font, 5));
+  if (!inGap) d.fillRect(p.x, p.y, p.chipW, p.chipH, rgb(1, 1, 1), 0.82);
+  if (p.vertical) {
+    d.page.drawText(label, {
+      x: mmToPt(p.textX), y: d.yUp(p.textY), rotate: degrees(-90),
+      font, size: p.size, color: INK,
+    });
+  } else {
+    d.text(label, p.textX, p.textY, font, p.size, inGap ? MUTED : INK);
   }
-  // No gutter: a small chip in the corner, where trim usually goes.
-  const w = font.widthOfTextAtSize(label, 5) / mmToPt(1) + 1.4;
-  d.fillRect(box.x + 0.3, box.y + 0.3, w, 2.6, rgb(1, 1, 1), 0.82);
-  d.text(label, box.x + 1, box.y + 2.4, font, 5, INK);
 };
 
 /** Slot outline plus P-ID, drawn at actual size on the layout plan. */
@@ -180,18 +184,14 @@ const drawPlanSlot = (
     thumb ? undefined : [2, 2],
   );
 
-  if (item) {
-    const label = item.copies > 1 ? `${item.label} x${item.copies}` : item.label;
-    const w = font.widthOfTextAtSize(label, 6) / mmToPt(1) + 2;
-    const cx = x + slot.w_mm / 2;
-    const cy = y + slot.h_mm / 2;
-    d.fillRect(cx - w / 2, cy - 1.9, w, 3.8, rgb(1, 1, 1), 0.85);
-    d.text(label, cx - w / 2 + 1, cy + 1.2, font, 6, INK);
-  } else {
-    const label = "empty";
-    const w = font.widthOfTextAtSize(label, 5.5) / mmToPt(1);
-    d.text(label, x + slot.w_mm / 2 - w / 2, y + slot.h_mm / 2 + 1, font, 5.5, MUTED);
-  }
+  const label = !item ? "empty" : item.copies > 1 ? `${item.label} x${item.copies}` : item.label;
+  const size = item ? 6 : 5.5;
+  const w = d.textW(label, font, size) + (item ? 2 : 0);
+  const scale = Math.min(1, (slot.w_mm - 0.6) / w);
+  const cx = x + slot.w_mm / 2;
+  const cy = y + slot.h_mm / 2;
+  if (item) d.fillRect(cx - w * scale / 2, cy - 1.9, w * scale, 3.8, rgb(1, 1, 1), 0.85);
+  d.textCentered(label, cx, cy + (item ? 1.2 : 1) * scale, font, size * scale, item ? INK : MUTED);
 };
 
 // Only A4 exports include the true-size layout plan. A smaller stock gets
@@ -446,7 +446,7 @@ export const generatePdf = async (o: GenerateOptions): Promise<GenerateResult> =
       for (const b of boxes) {
         const label =
           b.item.copies > 1 ? `${b.item.label}.${b.placement.copy}` : b.item.label;
-        drawIdLabel(d, font, label, b, gap);
+        drawIdLabel(d, font, label, b, gap, bleed_mm);
       }
     }
 

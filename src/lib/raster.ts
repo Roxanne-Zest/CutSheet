@@ -45,12 +45,13 @@ export const shapePath = (
   y: number,
   w: number,
   h: number,
+  bleed = 0,
 ): void => {
   ctx.beginPath();
   if (shape === "circle") {
     ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
   } else if (shape === "rounded") {
-    const r = Math.min(w, h) * 0.09;
+    const r = (Math.min(w, h) - 2 * bleed) * 0.09 + bleed;
     ctx.moveTo(x + r, y);
     ctx.arcTo(x + w, y, x + w, y + h, r);
     ctx.arcTo(x + w, y + h, x, y + h, r);
@@ -58,7 +59,7 @@ export const shapePath = (
     ctx.arcTo(x, y, x + w, y, r);
     ctx.closePath();
   } else if (shape === "arch") {
-    const r = Math.min(w / 2, h * 0.6);
+    const r = Math.min(w / 2, (h - 2 * bleed) * 0.6 + bleed);
     ctx.moveTo(x, y + h);
     ctx.lineTo(x, y + r);
     ctx.ellipse(x + w / 2, y + r, w / 2, r, 0, Math.PI, Math.PI * 2);
@@ -68,6 +69,20 @@ export const shapePath = (
     ctx.rect(x, y, w, h);
   }
 };
+
+// Continue the outermost pixels beyond the bitmap when the bleed would
+// otherwise run out of image. Work in source coordinates so this also
+// covers quarter turns and the exposed corners of straightened crops.
+function extendEdges(ctx: CanvasRenderingContext2D, src: Source, pad: number) {
+  const { bitmap, w_px: w, h_px: h } = src;
+  for (const [sx, x] of [[0, -pad], [w - 1, w]]) {
+    ctx.drawImage(bitmap, sx, 0, 1, h, x, 0, pad, h);
+    ctx.drawImage(bitmap, sx, 0, 1, 1, x, -pad, pad, pad);
+    ctx.drawImage(bitmap, sx, h - 1, 1, 1, x, h, pad, pad);
+  }
+  ctx.drawImage(bitmap, 0, 0, w, 1, 0, -pad, w, pad);
+  ctx.drawImage(bitmap, 0, h - 1, w, 1, 0, h, w, pad);
+}
 
 export type DrawOptions = {
   crop: Crop;
@@ -86,8 +101,8 @@ export type DrawOptions = {
  *
  * The crop rect maps onto the finished rect exactly; the bleed ring is filled
  * by continuing to sample the photo outside the crop, which is what makes an
- * overprint useful. Where the crop already sits on the image edge the ring
- * falls back to white.
+ * overprint useful. Where the crop meets the image edge, repeat edge pixels
+ * outside the image without resizing the finished crop.
  */
 export const drawCropped = (
   ctx: CanvasRenderingContext2D,
@@ -103,7 +118,8 @@ export const drawCropped = (
   ctx.fillRect(0, 0, totalW, totalH);
 
   if (o.shape !== "rect") {
-    shapePath(ctx, o.shape, bleed, bleed, o.outW, o.outH);
+    // Expand only the ink mask. The PDF cut guide follows the finished shape.
+    shapePath(ctx, o.shape, 0, 0, totalW, totalH, bleed);
     ctx.clip();
   }
 
@@ -120,6 +136,7 @@ export const drawCropped = (
   ctx.translate(-(o.crop.x + o.crop.w / 2) * iw, -(o.crop.y + o.crop.h / 2) * ih);
 
   applyOrientation(ctx, o.rotation, src.w_px, src.h_px);
+  if (bleed > 0) extendEdges(ctx, src, Math.ceil((bleed * Math.SQRT2 + 1) / scale));
   ctx.drawImage(src.bitmap, 0, 0);
 
   ctx.restore();
