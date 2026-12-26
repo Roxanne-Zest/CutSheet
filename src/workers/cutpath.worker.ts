@@ -77,3 +77,6 @@ self.onmessage = (e: MessageEvent<CutPathRequest>) => {
 
   (self as unknown as Worker).postMessage(response, [maskBits, cutBits]);
 };
+
+// Report startup independently of how long the first image takes to trace.
+self.postMessage("ready");

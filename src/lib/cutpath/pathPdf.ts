@@ -65,19 +65,18 @@ export const renderPathPdf = async (o: PdfExportInput): Promise<Uint8Array> => {
     }
   }
 
-  d.text(PRINT_AT_100, 12, A4.h_mm - 18, bold, 7);
-  d.text(
-    `${o.name} · ${round(o.w_mm, 1)} x ${round(o.h_mm, 1)} mm · cut path in red${
-      o.registrationMarks ? " · Silhouette registration marks (test cut before trusting)" : ""
-    }`,
-    12,
-    A4.h_mm - 14,
-    font,
-    6.5,
-    MUTED,
-  );
-  drawRuler100(d, font, 12, A4.h_mm - 11, 20);
-  d.text(RULER_CHECK, 12, A4.h_mm - 1.5, font, 5.5, MUTED);
+  // Leave 4 mm between the lower-left registration mark and the footer.
+  const left = o.registrationMarks ? SILHOUETTE.margin_mm + SILHOUETTE.legLength_mm + 4 : 12;
+  const details = `${round(o.w_mm, 1)} x ${round(o.h_mm, 1)} mm · cut path in red${
+    o.registrationMarks ? " · Silhouette registration marks (test cut before trusting)" : ""
+  }`;
+  const caption = `${o.name} · ${details}`;
+  // Keep the test-cut warning readable even if a long filename would push it off the page.
+  const omitName = o.registrationMarks && left + d.textW(caption, font, 6.5) > A4.w_mm - SILHOUETTE.margin_mm;
+  d.text(PRINT_AT_100, left, A4.h_mm - 18, bold, 7);
+  d.text(omitName ? details : caption, left, A4.h_mm - 14, font, 6.5, MUTED);
+  drawRuler100(d, font, left, A4.h_mm - 11, 20);
+  d.text(RULER_CHECK, left, A4.h_mm - 1.5, font, 5.5, MUTED);
 
   return pdf.save();
 };

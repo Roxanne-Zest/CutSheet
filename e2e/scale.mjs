@@ -134,6 +134,65 @@ const readPdf = async (path) => {
   });
 };
 
+async function checkPdfWorkerRecovery(browser, artworkBytes, failure) {
+  const page = await browser.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  try {
+    if (failure === "silent") await page.clock.install();
+    await page.goto(URL_);
+    await dismissTour(page);
+    await page.reload();
+    page.on("framenavigated", (frame) => {
+      if (frame === page.mainFrame()) errors.push("PDF recovery reloaded the app");
+    });
+    const click = (name) => page.getByRole("button", { name, exact: true }).click();
+    await click("Sheet sizer");
+    await click("Try sample sheet");
+    await click("19 mm");
+
+    // Keep the original URL unusable, as with a cached broken script.
+    const requests = [];
+    const stem = failure === "silent" ? "/pdfPreview.worker" : "/pdf.worker.min";
+    const isWorker = (url) => url.pathname.includes(stem);
+    await page.route(isWorker, (route) => {
+      const url = route.request().url();
+      requests.push(url);
+      if (url !== requests[0]) return route.continue();
+      if (failure !== "offline") return route.fulfill({ contentType: "application/javascript", body: "" });
+      return route.abort();
+    });
+    const open = () => page.setInputFiles('input[type="file"]', {
+      name: "artwork.pdf", mimeType: "application/pdf", buffer: artworkBytes,
+    });
+    if (failure === "silent") {
+      await Promise.all([page.waitForResponse((res) => isWorker(new URL(res.url()))), open()]);
+      await page.clock.fastForward(31_000);
+    } else {
+      await open();
+    }
+    await page.getByRole("alert").filter({ hasText: /check your connection/i }).waitFor();
+    if (failure === "offline") assert.equal(requests.length, 2, "both worker and fallback failed");
+    assert.equal(await page.getByLabel("Real size of the measured feature, in millimetres").inputValue(), "19");
+
+    await open();
+    await page.getByText(/Trust the size this PDF declares/).waitFor();
+    assert.notEqual(requests.at(-1), requests[0], "worker retry needs a fresh URL");
+    assert.equal(await page.getByRole("alert").count(), 0);
+    assert.match(await page.locator(".rail.right").innerText(), /Declares\s+148\s*x\s*210\s*mm/);
+    const [download] = await Promise.all([page.waitForEvent("download"), click("Download PDF at true size")]);
+    const pages = await readPdf(await download.path());
+    assert.equal(pages.length, 1);
+    assert.equal(pages[0].rulers, 1);
+    assert.equal(pages[0].images.length, 0, "PDF remains vector after recovery");
+    assert.equal(page.workers().length, 0, "preview workers must be released, even after a timeout");
+    assert.deepEqual(errors, []);
+    pass(`reopening a PDF restores preview and vector export without reloading (worker ${failure})`);
+  } finally {
+    await page.close();
+  }
+}
+
 const run = async () => {
   mkdirSync(OUT, { recursive: true });
   const browser = await launch();
@@ -461,6 +520,9 @@ const run = async () => {
   if (errors.length) fail(`console errors: ${errors.slice(0, 5).join(" | ")}`);
   else pass("no console errors");
 
+  await checkPdfWorkerRecovery(browser, artworkBytes, "offline");
+  await checkPdfWorkerRecovery(browser, artworkBytes, "empty");
+  await checkPdfWorkerRecovery(browser, artworkBytes, "silent");
   await checkLandscape(browser, URL_);
   await checkStickerFixes(browser, URL_);
   await checkBorderBounds(browser, URL_);

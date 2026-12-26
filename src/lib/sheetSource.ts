@@ -1,3 +1,5 @@
+import workerSource from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import previewWorker from "../workers/pdfPreview.worker.ts?worker&url";
 import { modules } from "./deferred";
 import type { SizerSource } from "./sizerPdf";
 
@@ -51,6 +53,64 @@ const loadImage = async (file: File): Promise<LoadedSheet> => {
   };
 };
 
+let workerRetry = 0;
+
+// PDF.js remembers a failed fallback import for the lifetime of its module.
+// Check startup separately so a bad document never evicts a healthy reader.
+const startPdfWorker = async (pdfjs: typeof import("pdfjs-dist")) => {
+  const attempt = workerRetry;
+  const url = new URL(workerSource, import.meta.url);
+  const bootstrap = new URL(previewWorker, import.meta.url);
+  if (attempt) {
+    url.searchParams.set("retry", String(attempt));
+    bootstrap.searchParams.set("retry", String(attempt));
+  }
+  pdfjs.GlobalWorkerOptions.workerSrc = url.href;
+  // PDF.js doesn't retain its own native worker until the handshake, so
+  // own the port ourselves to terminate even a silent, empty script.
+  let port: Worker | undefined;
+  let worker: import("pdfjs-dist").PDFWorker | undefined;
+  const close = () => {
+    port?.terminate();
+    worker?.destroy();
+  };
+  let timer: number | undefined;
+  try {
+    const deadline = new Promise<never>((_, reject) => { timer = window.setTimeout(reject, 30_000); });
+    const ready = new Promise<boolean>((resolve) => {
+      try {
+        port = new Worker(bootstrap, { type: "module" });
+        port.onmessage = ({ data }) => { if (typeof data === "string") resolve(data === "ready"); };
+        port.onerror = () => resolve(false);
+      } catch {
+        resolve(false);
+      }
+    });
+    if (await Promise.race([ready, deadline])) {
+      worker = pdfjs.PDFWorker.fromPort({ port });
+    } else {
+      port?.terminate();
+      port = undefined;
+      // The PDF.js worker module also provides its main-thread fallback.
+      const fallback = await Promise.race([import(/* @vite-ignore */ url.href), deadline]);
+      if (!fallback.WorkerMessageHandler) throw new Error("Incomplete PDF worker");
+      worker = new pdfjs.PDFWorker();
+      await Promise.race([worker.promise, deadline]);
+    }
+    return { worker, close };
+  } catch {
+    close();
+    // Two files may have been opened against the same failed reader.
+    if (attempt === workerRetry) {
+      workerRetry = (attempt || Date.now()) + 1;
+      modules.pdfReader.invalidate();
+    }
+    throw new Error("Could not start the PDF preview. Check your connection and open the file again.");
+  } finally {
+    window.clearTimeout(timer);
+  }
+};
+
 /**
  * Rasterise page one for the measure tool, but keep the original bytes so the
  * output stays vector. pdfjs is loaded on demand — most people drop a PNG and
@@ -64,14 +124,11 @@ const loadPdf = async (file: File, pageIndex: number): Promise<LoadedSheet> => {
       throw new Error("Could not load the PDF preview. Check your connection and try again.");
     }),
   ]);
-  pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-    "pdfjs-dist/build/pdf.worker.min.mjs",
-    import.meta.url,
-  ).toString();
-
-  // pdfjs takes ownership of the buffer it is handed, so give it a copy.
-  const task = pdfjs.getDocument({ data: bytes.slice() });
+  const { worker, close } = await startPdfWorker(pdfjs);
+  let task: ReturnType<typeof pdfjs.getDocument> | undefined;
   try {
+    // pdfjs takes ownership of the buffer it is handed, so give it a copy.
+    task = pdfjs.getDocument({ data: bytes.slice(), worker });
     const doc = await task.promise;
     const page = await doc.getPage(Math.min(pageIndex + 1, doc.numPages));
     const viewport = page.getViewport({ scale: PDF_PREVIEW_DPI / 72 });
@@ -95,8 +152,12 @@ const loadPdf = async (file: File, pageIndex: number): Promise<LoadedSheet> => {
       pages: declared.pages,
     };
   } finally {
-    // The canvas and original bytes are all the editor keeps.
-    await task.destroy();
+    // A worker supplied by the caller must be released by the caller.
+    try {
+      await task?.destroy();
+    } finally {
+      close();
+    }
   }
 };
 

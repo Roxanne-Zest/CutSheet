@@ -47,6 +47,50 @@ async function workspace(browser, url, mode, test) {
 }
 
 export async function checkRecovery(browser, url) {
+  await workspace(browser, url, "card", async ({ page, click }) => {
+    await page.locator(".card-preview").waitFor();
+    // Both responses are valid CSS. Neither contains the Journal layout.
+    const broken = ["", ".studio-stage { display: flex }"];
+    await page.route("**/JournalApp-*.css*", (route) =>
+      route.fulfill({ status: 200, contentType: "text/css", body: broken.shift() }), { times: 2 });
+    for (const action of ["Journal", "Try again"]) {
+      await Promise.all([page.waitForResponse("**/JournalApp-*.css*"), click(action)]);
+      await page.getByRole("alert").filter({ hasText: "Couldn’t open Journal" }).waitFor();
+      assert.equal(await page.locator(".studio-rail").count(), 0, "never mount an unstyled Journal");
+    }
+    await click("Try again");
+    await click("Try the Amalfi Coast sample");
+    await page.locator(".jb-leaf .slot canvas").first().waitFor();
+    await click("Print sheets");
+    await click("Cut guide");
+    await click("Next");
+    await page.locator(".print-position").filter({ hasText: "Step 2 of" }).waitFor();
+    console.log("ok    empty and incomplete stylesheets offer retries before opening Journal");
+  });
+
+  await workspace(browser, url, "card", async ({ page, click, damage, download }) => {
+    await page.locator(".card-preview").waitFor();
+    const library = [];
+    page.on("request", (r) => {
+      if (/\/es-[\w-]+\.js$/.test(new URL(r.url()).pathname)) library.push(r.url());
+    });
+    await damage("es", "export {");
+    await click("Download reference card");
+    await page.getByRole("alert").filter({ hasText: /PDF/i }).waitFor();
+    const card = await download("Download reference card");
+    assert.equal(card.getPageCount(), 1);
+    assert.equal(library.length, 2, "one damaged library and one working retry");
+    await click("Sheet sizer");
+    await click("Try sample sheet");
+    await page.locator(".measure-canvas").waitFor();
+    const [sheet] = await Promise.all([page.waitForEvent("download"), click("Download PDF at true size")]);
+    const pdf = await PDFDocument.load(await readFile(await sheet.path()));
+    assert.equal(pdf.getPageCount(), 1);
+    assert.equal(library.length, 2, "the second tool should reuse the repaired library");
+    assert.equal(await page.getByRole("alert").count(), 0);
+    console.log("ok    Sheet sizer exports on the first click after Reference card repairs PDF loading");
+  });
+
   await workspace(browser, url, "card", async ({ page, click, download, damage }) => {
     await page.locator(".card-preview").waitFor();
     await page.route("**/JournalApp-*.css", (route) => route.abort(), { times: 1 });
