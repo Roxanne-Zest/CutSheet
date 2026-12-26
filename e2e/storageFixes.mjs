@@ -54,6 +54,7 @@ export async function checkStorageFixes(browser, url) {
 
     await button(a, "Layouts").click();
     await a.locator('.layouts button:has-text("Four grid")').click();
+    await button(a, "Photos").click();
     await a.setInputFiles('input[type="file"]', fileURLToPath(new URL("../public/studio/amalfi-1.jpg", import.meta.url)));
     await a.locator(".chip").first().click();
     await a.locator(".jb-leaf .slot").first().click();
@@ -102,6 +103,7 @@ export async function checkStorageFixes(browser, url) {
     await rename(a, "Keep these photos");
     await saved(a);
     const beforeClear = await records(a);
+    await button(b, "Photos").click();
     await button(b, "Clear photos").click();
     await button(b, "Remove all 1").click();
     await button(b, "Save a copy").waitFor();
@@ -134,6 +136,7 @@ export async function checkStorageFixes(browser, url) {
 
     // One of two placed photos is then removed by a different tab. The stale
     // tab's metadata backup must never resurrect the deleted image on reload.
+    await button(b, "Photos").click();
     const [chooser] = await Promise.all([b.waitForEvent("filechooser"), button(b, "Add photos").click()]);
     await chooser.setFiles(fileURLToPath(new URL("../public/studio/amalfi-2.jpg", import.meta.url)));
     await b.locator(".chip").nth(1).click();

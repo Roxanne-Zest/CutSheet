@@ -35,6 +35,15 @@ export type TemplateTag =
   | "writing"     // leaves deliberate space for text
   | "seasonal";   // works well for a dated/event spread
 
+/** Reserved space on the journal page. Guides never take photos or generate prints. */
+export type DecorationGuide = {
+  kind: "washi" | "sticker";
+  x_mm: number;
+  y_mm: number;
+  w_mm: number;
+  h_mm: number;
+};
+
 export type Template = {
   id: string;
   formatId: string;
@@ -48,6 +57,9 @@ export type Template = {
    * the picker groups them so near-identical names stay tellable apart.
    */
   origin?: "authored" | "generated";
+  /** Chosen explicitly in the layout picker, never by Arrange a trip. */
+  manualOnly?: boolean;
+  guides?: DecorationGuide[];
   slots: Slot[];
 };
 
@@ -76,7 +88,11 @@ export type Spread = {
   id: string;
   templateId: string;
   placements: Placement[];
+  /** Optional horizontal edits belong to the frame on this page, even if its photo moves. */
+  frames?: Record<string, FrameWidth>;
 };
+
+export type FrameWidth = Pick<Slot, "x_mm" | "w_mm">;
 
 export type Asset = {
   id: string;

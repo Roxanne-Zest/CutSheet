@@ -349,7 +349,7 @@ export const bestTemplateFor = (
 ): Choice | null => {
   let best: Choice | null = null;
   for (const t of templates) {
-    if (t.slots.length !== photos.length) continue;
+    if (t.manualOnly || t.slots.length !== photos.length) continue;
     const cost = spreadCost(t, photos);
     if (!best || cost < best.cost) best = { template: t, photos, cost };
   }

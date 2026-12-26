@@ -214,3 +214,66 @@
 @media (max-height: 650px) {
   .jb-help { display: none; }
 }
+
+/* The handles are siblings of the crop target so dragging never pans the photo. */
+.jb-focus { display: grid; place-items: center; min-height: 100%; }
+.jb-focus .jb-leaf { box-shadow: 0 5px 12px #162e6938; }
+.resize-box {
+  position: absolute;
+  pointer-events: none;
+  z-index: 5;
+  outline: 2px solid #1749bf;
+}
+.resize-box > span {
+  position: absolute;
+  left: 50%;
+  top: 3px;
+  transform: translateX(-50%);
+  background: #163c91;
+  color: white;
+  border-radius: 6px;
+  font: 600 12px/1.4 DM, sans-serif;
+  padding: 3px 7px;
+  white-space: nowrap;
+}
+.resize-box > span.above { top: -25px; }
+.jb-leaf:has(.resize-box) { z-index: 2; }
+.resize-box .resize-handle {
+  position: absolute;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  width: min(36px, 96%);
+  height: 44px;
+  cursor: ew-resize;
+  pointer-events: auto;
+  touch-action: none;
+  transform: translate(-50%, -50%);
+}
+.resize-handle.left { left: 0; }
+.resize-handle.right { left: 100%; }
+.resize-handle::before {
+  content: "";
+  width: 11px;
+  height: 26px;
+  background: #1749bf;
+  border: 2px solid white;
+  border-radius: 8px;
+  box-shadow: 0 1px 5px #162e695c;
+}
+.resize-handle:is(:hover,:focus-visible)::before { background: #102e76; }
+.frame-actions { display: flex; gap: 6px; margin-bottom: 10px; }
+.frame-actions button {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 9px 3px;
+  font-size: 12px;
+}
+.frame-actions button[aria-pressed="true"] { color: var(--accent); border-color: currentColor; background: #edf3ff; }
+.studio-inspector .reset-frame { font-size: 12px; color: var(--accent); margin-bottom: 10px; }

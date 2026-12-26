@@ -9,6 +9,8 @@ import { checkStorageFixes } from "./storageFixes.mjs";
 import { checkWorkspace } from "./workspaceChecks.mjs";
 import { checkPrintFixes } from "./printFixes.mjs";
 import { checkStudio } from "./studioChecks.mjs";
+import { checkLayouts } from "./layouts.mjs";
+import { checkFrames } from "./frames.mjs";
 import { PDFDocument } from "pdf-lib";
 import { inflateSync } from "node:zlib";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -109,6 +111,7 @@ const run = async () => {
       buffer: Buffer.from(await makePng(page, w, h), "base64"),
     });
   }
+  await page.getByRole("button", { name: "Photos", exact: true }).click();
   await page.setInputFiles('input[type="file"]', files);
   await page.waitForFunction(() => document.querySelectorAll(".chip").length === 4);
   pass("four photos of different aspect ratios uploaded");
@@ -146,8 +149,12 @@ const run = async () => {
     fail(`after reload: ${afterReload} filled slots, ${chipsAfter} photos, expected 4 and 4`);
   }
 
-  // ---- picking a layout must ADD a spread, never re-flow the one you are on
+  // ---- explicitly adding a spread must leave the selected page alone
   await page.getByRole("button", { name: "Layouts", exact: true }).click();
+  const changeLayout = page.getByRole("button", { name: "Change layout", exact: true });
+  if (await changeLayout.getAttribute("aria-pressed") === "true") pass("the open page defaults to Change layout");
+  else fail("the open page should default to Change layout");
+  await page.getByRole("button", { name: "Add spread", exact: true }).click();
   await page.click('.layouts button:has-text("Collage scatter")');
   await page.waitForSelector(".strip-item");
   const spreadCount = await page.locator(".strip-item").count();
@@ -162,7 +169,7 @@ const run = async () => {
 
   // ---- re-flowing to a smaller layout is deliberate, and asks first
   await page.getByRole("button", { name: "Layouts", exact: true }).click();
-  await page.click('.rail .seg button:has-text("Change spread 1")');
+  await changeLayout.click();
   await page.click('.layouts button:has-text("Two stacked")');
   await page.waitForSelector(".confirm");
   const warning = (await page.locator(".confirm").innerText()).replace(/\s+/g, " ");
@@ -178,8 +185,8 @@ const run = async () => {
   else fail(`cancel lost photos: ${afterCancel} of 4 remain`);
 
   // ---- put a photo on the second spread so the plan has two populated spreads
-  await page.getByRole("button", { name: "Photos", exact: true }).click();
   await page.locator(".strip-item").nth(1).click();
+  await page.getByRole("button", { name: "Photos", exact: true }).click();
   await page.locator(".chip").nth(0).click();
   await page.locator(".spread-wrap .spread .slot").nth(0).click();
   pass("second spread filled with a tilted collage layout");
@@ -334,6 +341,8 @@ if (rulersFound === expectedSheets && expectedSheets > 0) {
   await checkStorageFixes(browser, URL_);
   await checkPrintFixes(browser, URL_);
   await checkWorkspace(browser, URL_);
+  await checkLayouts(browser, URL_);
+  await checkFrames(browser, URL_);
   await browser.close();
 };
 

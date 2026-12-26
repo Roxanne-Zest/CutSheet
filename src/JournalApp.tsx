@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef
 import { modules } from "./lib/deferred";
 import type {
   Asset,
+  FrameWidth,
   OutputSettings,
   Placement,
   Project,
@@ -23,7 +24,8 @@ import {
   remapCropQuarter,
 } from "./lib/geometry";
 import type { CropContext } from "./lib/geometry";
-import { buildPrintItems, printSignature, resolveShape } from "./lib/printItems";
+import { buildPrintItems, printSignature, resolveShape, spreadTemplate } from "./lib/printItems";
+import { frameCrop, setFrame } from "./lib/frames";
 import { dropCount, formatChangeDrops, remapTemplate } from "./lib/layoutChange";
 import { packProject } from "./lib/packProject";
 import { loadSource } from "./lib/raster";
@@ -115,7 +117,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
     dispatch({ kind: "edit", change, group, time: Date.now() });
   const [view, setView] = useState<View>("arrange");
   const [overview, setOverview] = useState(false);
-  const [panel, setPanel] = useState<"photos" | "layouts">("photos");
+  const [panel, setPanel] = useState<"photos" | "layouts">("layouts");
   const [dialog, setDialog] = useState<"project" | "trip" | "delete" | "proof" | null>(null);
   const [swapping, setSwapping] = useState<SlotRef | null>(null);
   const [showReceipt, setShowReceipt] = useState(false);
@@ -129,6 +131,8 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
   const [drawer, setDrawer] = useState(false);
   const showPanel = (next: "photos" | "layouts") => {
     setSlotId(null);
+    setGalleryMode("change");
+    setPending(null);
     setPanel(next);
     setDrawer(true);
     rail.current?.scrollTo(0, 0);
@@ -140,17 +144,15 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
   const [sources, setSources] = useState<Map<string, Source>>(new Map());
   const [spreadId, setSpreadId] = useState<string | null>(null);
   const [slotId, setSlotId] = useState<string | null>(null);
+  const [resizing, setResizing] = useState(false);
+  useEffect(() => { setResizing(false); }, [spreadId, slotId, view, overview]);
   const [assetId, setAssetId] = useState<string | null>(null);
   const [busy, setBusy] = useState<{ done: number; total: number; label: string } | null>(
     null,
   );
   const [error, setError] = useState<string | null>(null);
-  /**
-   * Picking a layout adds a spread unless you have deliberately switched to
-   * change mode. Re-flowing a spread can throw photos away, so it is never
-   * the thing a stray click does.
-   */
-  const [galleryMode, setGalleryMode] = useState<"add" | "change">("add");
+  // Only an explicit Add spread should append a page to an open journal.
+  const [galleryMode, setGalleryMode] = useState<"add" | "change">("change");
   const [pending, setPending] = useState<PendingChange | null>(null);
   /** The spreads as they were before the last arrange, for Undo. */
   const [beforeArrange, setBeforeArrange] = useState<Spread[] | null>(null);
@@ -259,14 +261,14 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
     [project],
   );
   const spread = project?.spreads.find((s) => s.id === spreadId) ?? null;
-  const template = spread ? templateById(spread.templateId) : undefined;
+  const template = spread ? spreadTemplate(spread) : undefined;
 
   // Refit before paint so a swap never shows or exports the previous aspect ratio.
   useLayoutEffect(() => {
     if (!project || dims.size === 0) return;
     let dirty = false;
     const spreads = project.spreads.map((sp) => {
-      const t = templateById(sp.templateId);
+      const t = spreadTemplate(sp);
       if (!t) return sp;
       const placements = sp.placements.map((p) => {
         const slot = t.slots.find((s) => s.id === p.slotId);
@@ -288,9 +290,9 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
     if (dirty) dispatch({ kind: "normalise", project: { ...project, spreads } });
   }, [project, dims]);
 
-  // Change mode is deliberate and transient — never carried to another spread.
+  // Add mode and any removal warning belong to the current page only.
   useEffect(() => {
-    setGalleryMode("add");
+    setGalleryMode("change");
     setPending(null);
   }, [spreadId]);
 
@@ -387,7 +389,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
   };
 
   const doneWithLayout = () => {
-    setPanel("photos");
+    setPanel("layouts");
     setDrawer(false);
     setAssetId(null);
     setSwapping(null);
@@ -427,7 +429,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
     setProject({ ...project, spreads });
     setSpreadId(made[0].id);
     setSlotId(null);
-    setGalleryMode("add");
+    setGalleryMode("change");
     setPending(null);
   };
 
@@ -435,6 +437,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
     if (!beforeArrange) return;
     setProject((p) => ({ ...p, spreads: beforeArrange }));
     setOverview(false);
+    setPanel("layouts");
     setSpreadId(beforeArrange[0]?.id ?? null);
     setSlotId(null);
     setBeforeArrange(null);
@@ -449,19 +452,25 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
     patchSpread(spread.id, (s) => ({
       ...s,
       templateId,
+      frames: undefined,
       // Keep whatever still has a home in the new layout.
       placements: s.placements.filter((p) => next.slots.some((x) => x.id === p.slotId)),
     }));
     setSlotId(null);
     setPending(null);
-    setGalleryMode("add");
+    setGalleryMode("change");
   };
 
   /** Change mode: ask first if photos would be discarded, otherwise just do it. */
   const requestSpreadTemplate = (templateId: string) => {
     if (!spread) return;
     const next = templateById(templateId);
-    if (!next || next.id === spread.templateId) return;
+    if (!next) return;
+    if (next.id === spread.templateId) {
+      setPending(null);
+      setDrawer(false);
+      return;
+    }
     const drops = dropCount(spread.placements, next);
     if (drops > 0) {
       setPending({ kind: "template", templateId, name: next.name, drops });
@@ -471,10 +480,13 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
   };
 
   const removeSpread = (id: string) => {
-    const remaining = project?.spreads.filter((s) => s.id !== id) ?? [];
+    if (!project) return;
+    const index = project.spreads.findIndex((s) => s.id === id);
+    const remaining = project.spreads.filter((s) => s.id !== id);
     setProject((p) => ({ ...p, spreads: remaining }));
     setDialog(null);
-    showPage(remaining[0]?.id ?? null);
+    setPending(null);
+    showPage((remaining[index] ?? remaining[index - 1])?.id ?? null);
     doneWithLayout();
   };
 
@@ -489,6 +501,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
         return {
           ...s,
           templateId: target.id,
+          frames: undefined,
           placements: s.placements.filter((pl) =>
             target.slots.some((x) => x.id === pl.slotId),
           ),
@@ -498,7 +511,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
     });
     setSlotId(null);
     setPending(null);
-    setGalleryMode("add");
+    setGalleryMode("change");
   };
 
   const requestFormat = (formatId: string) => {
@@ -520,7 +533,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
     const dest = project?.spreads.find((sp) => sp.id === target.spreadId);
     if (!dest) return;
     const targetSlotId = target.slotId;
-    const slot = templateById(dest.templateId)?.slots.find((s) => s.id === targetSlotId);
+    const slot = spreadTemplate(dest)?.slots.find((s) => s.id === targetSlotId);
     const size = dims.get(targetAssetId);
     if (!slot || !size) return;
 
@@ -549,7 +562,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
     setDrawer(false);
   };
 
-  const rotatePlacement = (turns: number) => {
+  const rotatePlacement = (turns: number, fill = false) => {
     if (!slotId || !template || !spreadId) return;
     const slot = template.slots.find((s) => s.id === slotId);
     if (!slot) return;
@@ -558,7 +571,8 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
       if (!size) return p;
       const rotation = addQuarter(p.rotation, turns);
       const moved = { ...p, rotation, crop: remapCropQuarter(p.crop, turns) };
-      return { ...moved, crop: normalizeCrop(moved.crop, cropContextFor(moved, size, slot)) };
+      const ctx = cropContextFor(moved, size, slot);
+      return { ...moved, crop: fill ? fillCrop(ctx) : normalizeCrop(moved.crop, ctx) };
     });
   };
 
@@ -893,26 +907,52 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
       </button>
     </div>
   );
-  const inspector = view === "arrange" && spread && selectedSlot && selectedPlacement && selectedSize && (
-    <aside className="rail right studio-inspector" aria-label="Edit photo">
+  // A drag is one undoable edit. Re-fit once on release, preserving zoom
+  // and subject position, with the same dimensions used by the preview.
+  const resizeFrame = (size?: FrameWidth) => {
+    if (!spread || !selectedSlot) return;
+    patchSpread(spread.id, (s) => {
+      const next = setFrame(s, selectedSlot.id, size);
+      const frame = spreadTemplate(next)!.slots.find((sl) => sl.id === selectedSlot.id)!;
+      return { ...next, placements: next.placements.map((p) => {
+        const image = dims.get(p.assetId);
+        if (p.slotId !== frame.id || !image) return p;
+        const ctx = cropContextFor(p, image, selectedSlot);
+        return { ...p, crop: frameCrop(p.crop, ctx, frame.w_mm / frame.h_mm) };
+      }) };
+    });
+  };
+  const inspector = view === "arrange" && spread && selectedSlot && (
+    <aside className="rail right studio-inspector" aria-label={selectedPlacement ? "Edit photo" : "Edit frame"}>
       <section>
         <div className="row">
-          <h2 className="grow">Edit photo</h2>
+          <h2 className="grow">{selectedPlacement ? "Edit photo" : "Edit frame"}</h2>
           <button className="ghost" aria-label="Close photo editor" onClick={() => setSlotId(null)}>
             <Icon name="close" />
           </button>
         </div>
         <p className="studio-size">Page {project.spreads.indexOf(spread) + 1} · {selectedSlot.w_mm} × {selectedSlot.h_mm} mm</p>
+        <div className="frame-actions">
+          {selectedPlacement && <button onClick={() => rotatePlacement(1, true)}
+            title="Turn 90° and fill the frame with the largest possible crop">
+            <Icon name="rotate" size={16} /> Turn &amp; fill
+          </button>}
+          <button aria-pressed={resizing} onClick={() => setResizing(!resizing)}>
+            <Icon name="resize" size={16} /> Resize frame
+          </button>
+        </div>
+        {spread.frames?.[selectedSlot.id] &&
+          <button className="ghost reset-frame" onClick={() => resizeFrame()}>Reset frame width</button>}
         <div className="row inspector-actions">
-          <button className="grow" onClick={() => {
+          {selectedPlacement ? <button className="grow" onClick={() => {
             setSwapping({ spreadId: spread.id, slotId: selectedSlot.id });
             setSlotId(null);
           }}>
             <Icon name="swap" /> Swap
-          </button>
+          </button> : <button className="grow" onClick={() => showPanel("photos")}>Photos</button>}
           <button className="grow primary" onClick={() => setSlotId(null)}>Done</button>
         </div>
-        <Inspector
+        {selectedPlacement && selectedSize && <Inspector
           slot={selectedSlot}
           placement={selectedPlacement}
           imageSize={selectedSize}
@@ -920,7 +960,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
           onChange={changePlacement}
           onRotate={rotatePlacement}
           onClear={clearSlot}
-        />
+        />}
       </section>
     </aside>
   );
@@ -933,34 +973,43 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
   );
   const layouts = (
     <section className="studio-layouts">
-      <h2>Journal size</h2>
-      <select aria-label="Journal format" value={project.formatId} onChange={(e) => requestFormat(e.target.value)}>
-        {FORMATS.map((f) => (
-          <option key={f.id} value={f.id}>
-            {f.name} · {f.page_w_mm} × {f.page_h_mm} mm
-          </option>
-        ))}
-      </select>
-      <h2>Layout</h2>
+      <label className="format-select">Journal size
+        <select aria-label="Journal format" value={project.formatId} onChange={(e) => requestFormat(e.target.value)}>
+          {FORMATS.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.name} · {f.page_w_mm} × {f.page_h_mm} mm
+            </option>
+          ))}
+        </select>
+      </label>
       {spread && (
-        <div className="seg" style={{ marginBottom: 8 }}>
-          <button
-            className={galleryMode === "add" ? "active" : ""}
-            onClick={() => {
-              setGalleryMode("add");
-              setPending(null);
-            }}
-            title="Picking a layout starts a new spread"
-          >
-            Add spread
-          </button>
-          <button
-            className={galleryMode === "change" ? "active warn" : ""}
-            onClick={() => setGalleryMode("change")}
-            title="Picking a layout re-flows the spread you are on"
-          >
-            Change spread {project.spreads.indexOf(spread) + 1}
-          </button>
+        <div className="layout-mode">
+          <div className="seg" role="group" aria-label="Layout action">
+            <button
+              className={galleryMode === "change" ? "active" : ""}
+              aria-pressed={galleryMode === "change"}
+              onClick={() => { setGalleryMode("change"); setPending(null); }}
+            >
+              Change layout
+            </button>
+            <button
+              className={galleryMode === "add" ? "active" : ""}
+              aria-pressed={galleryMode === "add"}
+              onClick={() => { setGalleryMode("add"); setPending(null); }}
+            >
+              Add spread
+            </button>
+          </div>
+          <div className="layout-target">
+            <strong aria-live="polite">
+              {galleryMode === "add" ? "Add a new page at the end" :
+                <>Page {project.spreads.indexOf(spread) + 1} · {template?.name}</>}
+            </strong>
+            {galleryMode === "change" && (
+              <button className="ghost danger" aria-label={`Delete page ${project.spreads.indexOf(spread) + 1}`}
+                onClick={() => setDialog("delete")}><Icon name="trash" size={15} /> Delete</button>
+            )}
+          </div>
         </div>
       )}
 
@@ -1012,21 +1061,6 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
         </div>
       )}
 
-      <p className="hint">
-        {!spread
-          ? "Pick a layout to start your first spread."
-          : galleryMode === "add"
-            ? "Picking a layout adds a new spread. Your current spread is untouched."
-            : "Picking a layout re-flows spread " +
-              (project.spreads.indexOf(spread) + 1) +
-              ". Photos with no slot to land in are removed."}
-      </p>
-
-      {spread && (
-        <button className="ghost danger" onClick={() => setDialog("delete")}>
-          <Icon name="trash" /> Delete page {project.spreads.indexOf(spread) + 1}
-        </button>
-      )}
     </section>
   );
 
@@ -1054,11 +1088,11 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
               </button>
             </div>
             <div className="seg rail-tabs">
-              <button className={panel === "photos" ? "active" : ""} onClick={() => showPanel("photos")}>
-                <Icon name="image" /> Photos
-              </button>
-              <button className={panel === "layouts" ? "active" : ""} onClick={() => showPanel("layouts")}>
+              <button className={panel === "layouts" ? "active" : ""} aria-pressed={panel === "layouts"} onClick={() => showPanel("layouts")}>
                 <Icon name="layout" /> Layouts
+              </button>
+              <button className={panel === "photos" ? "active" : ""} aria-pressed={panel === "photos"} onClick={() => showPanel("photos")}>
+                <Icon name="image" /> Photos
               </button>
             </div>
             <section hidden={panel !== "photos"} className="studio-tray">
@@ -1122,11 +1156,17 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
                 sources={sources}
                 items={items}
                 onSelect={select}
+                onResize={resizing ? resizeFrame : undefined}
                 onDrop={placeAsset}
                 onSwap={switchSlots}
                 onCrop={(target, crop) => patchPlacement(target, (pl) => ({ ...pl, crop }),
                   `crop:${target.spreadId}:${target.slotId}`)}
-                onPage={showPage}
+                onPage={(id) => {
+                  showPage(id);
+                  setGalleryMode("change");
+                  setPending(null);
+                  setPanel("layouts");
+                }}
                 onMove={(id, index) => {
                   setProject({ ...project, spreads: reorder(project.spreads, id, index) });
                   showPage(id);
@@ -1215,7 +1255,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
         </StudioDialog>
       )}
       {active && dialog === "delete" && spread &&
-        <StudioDialog title="Delete this page?" onClose={closeDialog}>
+        <StudioDialog title={`Delete page ${project.spreads.indexOf(spread) + 1}?`} onClose={closeDialog}>
           <p>Your photos will stay in the tray. You can undo this change.</p>
           <div className="row">
             <button className="danger" onClick={() => removeSpread(spread.id)}>Delete page</button>

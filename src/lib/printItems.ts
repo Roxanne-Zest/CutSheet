@@ -38,7 +38,7 @@ export const buildPrintItems = (project: Project): PrintItem[] => {
   let n = 0;
 
   for (const spread of project.spreads) {
-    const template = templateById(spread.templateId);
+    const template = spreadTemplate(spread);
     if (!template) continue;
 
     // Slot order, not placement order, so P-IDs read down the page.
@@ -100,8 +100,13 @@ export const printedSize = (
   h: item.h_mm + 2 * bleed_mm,
 });
 
-export const spreadTemplate = (spread: Spread): Template | undefined =>
-  templateById(spread.templateId);
+/** Resolve the same page-specific sizes for the book, layout plan and print sheets. */
+export function spreadTemplate(spread: Spread): Template | undefined {
+  const base = templateById(spread.templateId);
+  const { frames } = spread;
+  if (!base || !frames) return base;
+  return { ...base, slots: base.slots.map((s) => frames[s.id] ? { ...s, ...frames[s.id] } : s) };
+}
 
 export const countPhotos = (items: PrintItem[]): number =>
   items.reduce((n, i) => n + Math.max(1, i.copies), 0);
@@ -114,7 +119,7 @@ export function printSignature(project: Project, items: PrintItem[]) {
   const s = project.settings;
   const pageNumber = new Map(project.spreads.map((page, index) => [page.id, index]));
   return JSON.stringify([
-    project.formatId, project.spreads.map((page) => page.templateId),
+    project.formatId, project.spreads.map((page) => page.frames ? [page.templateId, page.frames] : page.templateId),
     effectiveGap(s.gap_mm, s.bleed_mm), s.bleed_mm, s.allowRotate, s.cropMarks,
     s.idLabels, s.shapeGuides, s.cornerStyle,
     items.map((p) => [pageNumber.get(p.fromSpread), p.fromSlot, p.assetId, p.copies, p.shape, p.rotation, p.straighten_deg,

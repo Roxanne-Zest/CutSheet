@@ -1,13 +1,13 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import type { PDFFont, PDFImage } from "pdf-lib";
 import type { PrintItem, Project, SheetPlacement, Slot } from "../types";
-import { formatById, templateById } from "../data/templates";
+import { formatById } from "../data/templates";
 import { APP_NAME } from "./app";
 import { A4, mmToPt } from "./units";
 import { packProject } from "./packProject";
 import { contentArea, pack } from "./packer";
 import type { PackOptions, PackResult } from "./packer";
-import { effectiveGap, labelsFitGap, printedSize } from "./printItems";
+import { effectiveGap, labelsFitGap, printedSize, spreadTemplate } from "./printItems";
 import { rasterizeItem } from "./pdfRaster";
 import type { Source } from "./raster";
 import { rectSvgPath, shapeSvgPath } from "./pdfPaths";
@@ -267,7 +267,7 @@ export const generatePdf = async (o: GenerateOptions): Promise<GenerateResult> =
   // ---- Page 1 onwards: the layout plan, spreads at actual size.
   const planUnits = project.spreads
     .map((s) => {
-      const t = templateById(s.templateId);
+      const t = spreadTemplate(s);
       const f = t ? formatById(t.formatId) : undefined;
       return t && f ? { itemId: s.id, copy: 1, w_mm: f.page_w_mm, h_mm: f.page_h_mm } : null;
     })
@@ -303,7 +303,7 @@ export const generatePdf = async (o: GenerateOptions): Promise<GenerateResult> =
 
     for (const p of planPack.placements.filter((x) => x.sheet === s)) {
       const spread = project.spreads.find((x) => x.id === p.itemId);
-      const template = spread ? templateById(spread.templateId) : undefined;
+      const template = spread ? spreadTemplate(spread) : undefined;
       const fmt = template ? formatById(template.formatId) : undefined;
       if (!spread || !template || !fmt) continue;
 

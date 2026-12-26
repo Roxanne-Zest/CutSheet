@@ -87,6 +87,32 @@ The marked PDF allows 180 × 219 mm to keep clear of the registration marks.
 If the cut is too large, reduce the width or border, or keep the full size
 using SVG or PNG. The PDF options never shrink artwork to fit.
 
+### Editing a page
+
+Select a numbered thumbnail under the book. **Layouts** opens in **Change layout**
+mode for that page. On smaller screens, tap **Layout** below the book to open
+the same controls. Choosing a layout updates the selected page. If photos
+would lose their slots, you can cancel. Use **Add spread** to append a page.
+**Delete** beside the page number removes that page after confirmation. Its
+photos stay in the tray and **Undo** restores the page.
+
+All six formats have seven extra layouts you can choose by hand.
+**Full page · 80%** leaves 10% of the page width or height at each edge.
+**Hero at bottom** leaves space above for writing. Two more layouts place
+two or three smaller photos above the main image. **Washi & stickers** has
+7 mm horizontal tape, 12 mm vertical tape and suggested sticker positions.
+The coloured guides appear only in the editor. They reserve space without
+adding anything to the photo sheets.
+
+Select a photo and choose **Turn & fill** to rotate it a quarter turn and
+reset the zoom to fill its frame. Different proportions will crop the edges.
+For a wider or narrower photo, select **Resize frame** and drag either side.
+You can also focus a handle and use the arrow keys for 1 mm steps, or hold
+Shift for 0.1 mm. The height stays fixed. **Reset frame width** restores
+the layout's width. A custom width belongs to that frame on that page.
+Changing its layout or journal size replaces those widths. After resizing,
+export a new PDF before cutting.
+
 ### Arranging a trip
 
 Dropping two hundred holiday photos in and placing them by hand is two hundred
@@ -106,8 +132,8 @@ first pass:
   happen to share a horizon, and the clock alone would collapse a burst with
   whatever you turned round and photographed next. The ones it sets aside stay
   in your tray; nothing is deleted.
-- **The layout is chosen to suit the photos**, not the other way round: it
-  scores every layout in your format on how much of each photo the crop would
+- **The layout is chosen to suit the photos.** The arranger leaves the seven
+  manual layouts for you to choose. It scores the others on how much each crop would
   throw away and how soft it would print at that size, and works back from the
   end of each day so a day of seven photos does not finish with two lonely
   pages.
@@ -260,7 +286,8 @@ at a time to reduce CPU contention during border measurements.
 |---|---|
 | `data/formats.ts` | The six journal page sizes |
 | `data/templates.ts` | 45 hand-drawn layouts + the registry both sets feed |
-| `data/generated.ts` | 12 parametric generators → 72 templates |
+| `data/generated.ts` | 19 layouts across six sizes, including seven manual choices per size |
+| `lib/frames.ts` | Per-page frame widths and crop fitting |
 | `lib/refCard.ts` | The scale reference card: shapes, punch bleed, layout |
 | `lib/imperial.ts` | Which millimetre sizes really are inch fractions |
 | `lib/sheetSizer.ts` | Sizer arithmetic: scale, dpi, fit vs tile |

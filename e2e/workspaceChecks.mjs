@@ -21,6 +21,7 @@ export async function checkWorkspace(browser, url) {
     return page;
   };
   const upload = async (page, ids) => {
+    await click(page, "Photos");
     const [picker] = await Promise.all([page.waitForEvent("filechooser"), click(page, "Add photos")]);
     await picker.setFiles(ids.map((id) =>
       fileURLToPath(new URL(`../public/studio/amalfi-${id}.jpg`, import.meta.url))));
@@ -48,6 +49,7 @@ export async function checkWorkspace(browser, url) {
     assert.ok(await button(a, "Project options").isDisabled());
     await a.evaluate(() => window.resumeImport());
     await arrange(a);
+    await click(a, "Photos");
     assert.ok(await button(a, "Add photos").isEnabled());
     console.log("ok    importing locks the file picker and project switcher until the batch finishes");
 

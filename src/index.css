@@ -276,9 +276,8 @@ section > h2 {
   padding: 0 2px;
 }
 
-/* Change mode re-flows the spread you are on, so it is visibly not the default. */
-.layouts.changing .layout-btn { border-color: #b9975a; }
-.layouts.changing .layout-btn:hover:not(:disabled) { border-color: var(--accent); }
+.layouts .layout-btn.active { background: #edf3ff; box-shadow: inset 0 0 0 1px var(--accent); }
+.layout-btn.active .caption { color: var(--accent); }
 
 .seg button.warn { border-color: var(--accent); color: var(--accent); }
 

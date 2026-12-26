@@ -1,11 +1,9 @@
+import { DecorationGuides } from "./DecorationGuides";
 import type { JournalFormat, Template } from "../types";
 
 /**
  * Layout picker. Thumbnails share one mm-to-px scale across every format, so a
  * Passport TN really does look smaller than a Hobonichi Cousin.
- *
- * Picking a layout adds a spread by default. Re-flowing the spread you are on
- * is the deliberate action, because it can throw photos away.
  *
  * The two sources are grouped: the hand-authored layouts and the parametric
  * ones cover some of the same ground, and a couple share a name.
@@ -40,6 +38,8 @@ function Group({
           return (
             <button
               key={t.id}
+              aria-label={t.name}
+              aria-pressed={activeId === t.id}
               className={`layout-btn${activeId === t.id ? " active" : ""}`}
               onClick={() => onPick(t.id)}
               title={`${t.name} — ${n} slot${n === 1 ? "" : "s"}\n${t.note}\n\n${
@@ -75,6 +75,7 @@ function Group({
                     }}
                   />
                 ))}
+                <DecorationGuides guides={t.guides} scale={scale} miniature />
                 <b className="slot-count">{n}</b>
               </span>
               <span className="caption">{t.name}</span>
@@ -103,13 +104,21 @@ export function LayoutGallery({
   scale?: number;
 }) {
   const authored = templates.filter((t) => t.origin !== "generated");
-  const generated = templates.filter((t) => t.origin === "generated");
+  const generated = templates.filter((t) => t.origin === "generated" && !t.manualOnly);
+  const fullPage = templates.filter((t) => t.manualOnly && !t.guides && t.id.endsWith("__framed-80"));
+  const feature = templates.filter((t) => t.manualOnly && !t.guides && !fullPage.includes(t));
+  const single = generated.filter((t) => t.slots.length === 1 && !t.tags.includes("writing"));
+  const decorated = templates.filter((t) => t.guides?.length);
   const shared = { format, activeId, mode, onPick, scale };
 
   return (
     <>
-      <Group title="Hand-drawn" templates={authored} {...shared} />
-      <Group title="Parametric" templates={generated} {...shared} />
+      <Group title="Full page" templates={[...fullPage, ...single]} {...shared} />
+      <Group title="Hero at the bottom" templates={feature} {...shared} />
+      <Group title="Washi & stickers" templates={decorated} {...shared} />
+      <p className="hint">Coloured guides show where to add tape and stickers. They won’t print.</p>
+      <Group title="For this journal" templates={authored} {...shared} />
+      <Group title="More layouts" templates={generated.filter((t) => !single.includes(t))} {...shared} />
     </>
   );
 }
