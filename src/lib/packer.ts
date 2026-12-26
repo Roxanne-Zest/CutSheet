@@ -1,5 +1,5 @@
 import type { PrintItem, SheetPlacement } from "../types";
-import { A4 } from "./units";
+import { journalPaper, type PaperSize } from "./journalPaper";
 
 /**
  * Shelf packing, because the tool is a guillotine.
@@ -12,8 +12,8 @@ import { A4 } from "./units";
  * Gap defaults to 0: one cut gives two finished edges.
  */
 
-/** Bottom band reserved on every sheet for the calibration ruler and footer. */
-export const FOOTER_BAND_MM = 18;
+/** Default A4 clearance for the calibration ruler and footer. */
+export const FOOTER_BAND_MM = journalPaper().footer_mm;
 export const SHEET_MARGIN_MM = 5;
 
 export type PackOptions = {
@@ -23,6 +23,8 @@ export type PackOptions = {
   footer_mm: number;
   gap_mm: number;
   allowRotate: boolean;
+  /** Try taller rows to fit more prints side by side on a small sheet. */
+  preferNarrow?: boolean;
   /** Top margin, when it differs from the side margin (the plan page's header). */
   top_mm?: number;
 };
@@ -30,14 +32,18 @@ export type PackOptions = {
 export const defaultPackOptions = (
   gap_mm: number,
   allowRotate: boolean,
-): PackOptions => ({
-  sheetW_mm: A4.w_mm,
-  sheetH_mm: A4.h_mm,
-  margin_mm: SHEET_MARGIN_MM,
-  footer_mm: FOOTER_BAND_MM,
-  gap_mm,
-  allowRotate,
-});
+  paperSize?: PaperSize,
+): PackOptions => {
+  const paper = journalPaper(paperSize);
+  return {
+    sheetW_mm: paper.w_mm,
+    sheetH_mm: paper.h_mm,
+    margin_mm: SHEET_MARGIN_MM,
+    footer_mm: paper.footer_mm,
+    gap_mm,
+    allowRotate,
+  };
+};
 
 export type PackUnit = {
   itemId: string;
@@ -131,10 +137,11 @@ export const pack = (units: PackUnit[], o: PackOptions): PackResult => {
   };
 
   const openShelf = (u: PackUnit): Shelf | null => {
-    // Prefer the orientation that makes the shortest shelf but still fits width.
+    // Usually start with the shortest shelf. On small sheets, compare
+    // that with standing the first print on its narrow edge when it fits.
     const opts = orientations(u)
       .filter((op) => op.w <= area.w + EPS && op.h <= area.h + EPS)
-      .sort((a, b) => a.h - b.h);
+      .sort((a, b) => o.preferNarrow ? a.w - b.w : a.h - b.h);
     if (opts.length === 0) return null;
     const height = opts[0].h;
 

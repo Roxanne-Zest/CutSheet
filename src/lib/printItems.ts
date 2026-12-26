@@ -9,6 +9,7 @@ import type {
   Template,
 } from "../types";
 import { templateById } from "../data/templates";
+import { journalPaper } from "./journalPaper";
 
 /**
  * The shape actually cut: a per-slot override wins, then the project's corner
@@ -117,11 +118,14 @@ export const countPhotos = (items: PrintItem[]): number =>
  */
 export function printSignature(project: Project, items: PrintItem[]) {
   const s = project.settings;
+  const paper = journalPaper(s.paperSize);
   const pageNumber = new Map(project.spreads.map((page, index) => [page.id, index]));
   return JSON.stringify([
     project.formatId, project.spreads.map((page) => page.frames ? [page.templateId, page.frames] : page.templateId),
     effectiveGap(s.gap_mm, s.bleed_mm), s.bleed_mm, s.allowRotate, s.cropMarks,
     s.idLabels, s.shapeGuides, s.cornerStyle,
+    // Keep existing A4 receipts valid even after saving a legacy journal.
+    ...(paper.id === "a4" ? [] : [paper.id]),
     items.map((p) => [pageNumber.get(p.fromSpread), p.fromSlot, p.assetId, p.copies, p.shape, p.rotation, p.straighten_deg,
       p.w_mm, p.h_mm, p.crop.x, p.crop.y, p.crop.w, p.crop.h]),
   ]);

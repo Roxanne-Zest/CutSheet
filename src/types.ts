@@ -6,6 +6,8 @@
  * been applied), which is what keeps crop maths stable across rotate.
  */
 
+import type { PaperSize } from "./lib/journalPaper";
+
 export type SlotShape = "rect" | "rounded" | "circle" | "arch";
 
 export type Slot = {
@@ -157,6 +159,8 @@ export type SheetPlacement = {
 };
 
 export type OutputSettings = {
+  /** Printer stock, independent of the journal format. Absent on older journals. */
+  paperSize?: PaperSize;
   gap_mm: 0 | 1 | 2 | 3;
   allowRotate: boolean;
   cropMarks: boolean;
@@ -184,6 +188,7 @@ export type Project = {
 };
 
 export const DEFAULT_SETTINGS: OutputSettings = {
+  paperSize: "a4",
   gap_mm: 0,
   allowRotate: true,
   cropMarks: true,

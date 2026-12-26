@@ -28,6 +28,7 @@ import { buildPrintItems, printSignature, resolveShape, spreadTemplate } from ".
 import { frameCrop, setFrame } from "./lib/frames";
 import { dropCount, formatChangeDrops, remapTemplate } from "./lib/layoutChange";
 import { packProject } from "./lib/packProject";
+import { journalPaper, sheetCount, type PaperSize } from "./lib/journalPaper";
 import { loadSource } from "./lib/raster";
 import type { ArrangeReport } from "./lib/autoLayout";
 import type { Source } from "./lib/raster";
@@ -122,7 +123,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
   const [swapping, setSwapping] = useState<SlotRef | null>(null);
   const [showReceipt, setShowReceipt] = useState(false);
   const [cutPosition, setCutPosition] = useState<{ signature: string; index: number } | null>(null);
-  const [printerChecked, setPrinterChecked] = useState(false);
+  const [checkedPaper, setCheckedPaper] = useState<PaperSize | null>(null);
   const exportJob = useRef<AbortController | null>(null);
   const [otherProjects, setOtherProjects] = useState<Project[]>([]);
   const [removing, setRemoving] = useState<Asset | null>(null);
@@ -304,6 +305,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
   const needsExport = !!ready && ready.signature !== signature;
   const missingAssets = items.some((p) => !dims.has(p.assetId));
 
+  const paper = journalPaper(project?.settings.paperSize);
   const packed = useMemo(
     () =>
       project
@@ -312,9 +314,10 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
             project.settings.gap_mm,
             project.settings.bleed_mm,
             project.settings.allowRotate,
+            paper.id,
           ).result
         : null,
-    [items, project],
+    [items, project, paper],
   );
 
   /** Photos already sitting in a slot, so an arrange can leave them alone. */
@@ -748,7 +751,8 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `${(project.name || APP_SLUG).replace(/[^\w-]+/g, "-")}.pdf`;
+      const filename = (project.name || APP_SLUG).replace(/[^\w-]+/g, "-");
+      a.download = paper.id === "a4" ? `${filename}.pdf` : `${filename}-${paper.id}.pdf`;
       a.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 30000);
       dispatch({ kind: "record", patch: { lastExport: {
@@ -875,7 +879,9 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
   };
   const count = packed?.sheets ?? 0;
   const notReady = items.some((item) => !sources.has(item.assetId));
-  const canPrint = !!count && !busy && !notReady && !packed?.unplaceable.length;
+  // Leave Print sheets reachable even if the chosen stock fits no photos.
+  const allFit = !!count && !packed?.unplaceable.length;
+  const canPrint = allFit && !busy && !notReady;
   const reviewPrint = () => setDialog("proof");
   const navigation = (
     <nav className="studio-nav" aria-label="Journal workflow">
@@ -883,7 +889,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
         <button
           key={step}
           aria-current={view === step ? "step" : undefined}
-          disabled={step !== "arrange" && !count}
+          disabled={(step === "print" && !items.length) || (step === "cut" && !allFit)}
           onClick={() => navigate(step)}
         >
           <Icon name={["book", "paper", "cut"][index]} />
@@ -895,15 +901,14 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
   const output = (
     <div className="studio-output">
       <button className="ghost" onClick={onPrinterCheck}>
-        <Icon name="printer" /> Printer check
+        <Icon name="printer" /> {paper.id === "a4" ? "Printer check" : "A4 printer check"}
       </button>
-      <p className="hint">Use A4 at Actual size (100%). Measure the 100 mm rule before cutting.</p>
+      <p className="hint">Use {paper.label} at Actual size (100%). Measure the 100 mm rule before cutting.</p>
       {missingAssets && <p className="warn">A photo is missing. Reopen the journal before printing.</p>}
       {notReady && !missingAssets && <p role="status">Waiting for all the photos to load.</p>}
-      {!!packed?.unplaceable.length && <p className="warn">Some prints are too large for A4.</p>}
       {sample && <p className="hint">The sample images are small and may print softly.</p>}
       <button className="primary" disabled={!canPrint} onClick={reviewPrint}>
-        <Icon name="download" /> Generate A4 PDF
+        <Icon name="download" /> Generate {paper.label} PDF
       </button>
     </div>
   );
@@ -1072,7 +1077,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
         <button className="ghost" aria-label="Redo" title="Redo" disabled={!history.future.length}
           onClick={() => travel("redo")}><Icon name="redo" /></button>
         <button className="primary" data-tour="journal-output"
-          disabled={view === "arrange" ? !count : !canPrint}
+          disabled={view === "arrange" ? !items.length : !canPrint}
           onClick={() => view === "arrange" ? navigate("print") : reviewPrint()}>
           {view === "arrange" ? "Print preview" : "Print PDF"}
           <Icon name={view === "arrange" ? "next" : "download"} />
@@ -1118,11 +1123,11 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
             </section>
             {panel === "layouts" && layouts}
             <div className="studio-footer">
-              {count > 0 &&
+              {items.length > 0 &&
                 <button className="ghost paper-count" onClick={() => navigate("print")}>
                   <Icon name="book" size={16} />
                   {project.spreads.length} page{project.spreads.length === 1 ? "" : "s"} <Icon name="next" size={16} />
-                  {count} A4 sheet{count === 1 ? "" : "s"}
+                  {allFit ? sheetCount(count, paper.id) : `Check ${paper.label} fit`}
                 </button>}
               <button data-tour="trip" className="arrange-trip" onClick={openTrip} disabled={reading}>
                 <Icon name="magic" /> Arrange a trip
@@ -1186,7 +1191,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
                   {[6, 1, 8].map((n) => <img key={n} src={`/studio/amalfi-${n}.jpg`} alt="" />)}
                 </div>
                 <h2>{assets.length ? "Let’s lay out your photos" : "Start a journal"}</h2>
-                <p>Arrange a whole collection into pages, then fit the prints together on A4 for easy cutting.</p>
+                <p>Arrange a whole collection into pages, then fit the prints together on your paper for easy cutting.</p>
                 <div className="row wrap">
                   <button className="primary" disabled={reading} onClick={openTrip}>
                     <Icon name={assets.length ? "magic" : "plus"} /> {assets.length ? "Arrange photos" : "Choose photos"}
@@ -1219,7 +1224,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
       {active && dialog === "proof" && (
         <PrintCheck items={items} sizes={dims} sheets={count} settings={project.settings}
           busy={busy} changed={needsExport} canPrint={canPrint}
-          checked={printerChecked} onChecked={setPrinterChecked}
+          checked={checkedPaper === paper.id} onChecked={(checked) => setCheckedPaper(checked ? paper.id : null)}
           onClose={closeProof} onCheck={onPrinterCheck} onGenerate={() => void generate()} />
       )}
       {active && dialog === "trip" &&
@@ -1302,9 +1307,11 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
       ) : (reading || error || (showReceipt && ready && !needsExport)) && (
         <div className="studio-status" role="status">
           {reading ? "Adding photos… Wait for this batch before adding more." : error ||
-            (ready && <>PDF ready. Print {ready.first === ready.last
-              ? `page ${ready.first}` : `pages ${ready.first}–${ready.last}`} on photo paper at 100%.
-              The layout plan comes first.</>)}
+            (ready && (ready.first === 1
+              ? <>PDF ready. Print all pages on {paper.label} paper at 100%.</>
+              : <>PDF ready. Print {ready.first === ready.last
+                ? `page ${ready.first}` : `pages ${ready.first}–${ready.last}`} on photo paper at 100%.
+                The layout plan comes first.</>))}
           {!reading && !error && ready && view !== "cut" &&
             <button className="receipt-guide" onClick={() => { setShowReceipt(false); navigate("cut"); }}>
               Show cut guide

@@ -5,7 +5,7 @@ import { PDFDocument, decodePDFRawStream } from "pdf-lib";
 import { TOUR_SEEN_KEY } from "./browser.mjs";
 
 // Read the physical image box from the PDF drawing operators on each page.
-function photoSizes(doc, page) {
+export function photoSizes(doc, page) {
   const contents = page.node.Contents();
   return (contents.asArray?.() ?? [contents]).flatMap((ref) => {
     const raw = decodePDFRawStream(doc.context.lookup(ref)).decode();

@@ -4,6 +4,7 @@ import type { PrintItem, Project, SheetPlacement, Slot } from "../types";
 import { formatById } from "../data/templates";
 import { APP_NAME } from "./app";
 import { A4, mmToPt } from "./units";
+import { journalPaper, SMALL_PRINT_AT_100 } from "./journalPaper";
 import { packProject } from "./packProject";
 import { contentArea, pack } from "./packer";
 import type { PackOptions, PackResult } from "./packer";
@@ -86,6 +87,7 @@ const drawFooterRule = (
 const drawCropMarks = (
   d: Draw,
   rows: Array<{ top: number; bottom: number; xs: number[] }>,
+  width: number,
 ): void => {
   const cuts = new Set<number>();
   for (const r of rows) {
@@ -96,7 +98,7 @@ const drawCropMarks = (
   // Full-width lanes: ticks in the sheet margin, clear of every photo.
   for (const y of cuts) {
     d.line(1, y, 4.2, y, 0.4, INK);
-    d.line(A4.w_mm - 4.2, y, A4.w_mm - 1, y, 0.4, INK);
+    d.line(width - 4.2, y, width - 1, y, 0.4, INK);
   }
 
   // Vertical cuts inside a row: short ticks sitting on the cut line itself,
@@ -192,6 +194,29 @@ const drawPlanSlot = (
   }
 };
 
+// Only A4 exports include the true-size layout plan. A smaller stock gets
+// just its cut sheets so printing the whole file never switches paper size.
+const packPlan = (spreads: Project["spreads"]) => {
+  const planUnits = spreads
+    .map((s) => {
+      const t = spreadTemplate(s);
+      const f = t ? formatById(t.formatId) : undefined;
+      return t && f ? { itemId: s.id, copy: 1, w_mm: f.page_w_mm, h_mm: f.page_h_mm } : null;
+    })
+    .filter((x): x is NonNullable<typeof x> => x !== null);
+
+  const planOptions: PackOptions = {
+    sheetW_mm: A4.w_mm,
+    sheetH_mm: A4.h_mm,
+    margin_mm: PLAN_MARGIN_MM,
+    top_mm: PLAN_TOP_MM,
+    footer_mm: PLAN_FOOTER_MM,
+    gap_mm: PLAN_GAP_MM,
+    allowRotate: false,
+  };
+  return pack(planUnits, planOptions);
+};
+
 export const generatePdf = async (o: GenerateOptions): Promise<GenerateResult> => {
   const { project, items, sources } = o;
   const rasterize = o.rasterize ?? rasterizeItem;
@@ -199,7 +224,15 @@ export const generatePdf = async (o: GenerateOptions): Promise<GenerateResult> =
     project.settings;
   const gap = effectiveGap(gap_mm, bleed_mm);
 
-  const { result, options } = packProject(items, gap_mm, bleed_mm, allowRotate);
+  const paper = journalPaper(project.settings.paperSize);
+  const { result, options } = packProject(items, gap_mm, bleed_mm, allowRotate, paper.id);
+  const plan = paper.id === "a4" ? packPlan(project.spreads) : null;
+  const planSheets = plan ? Math.max(1, plan.sheets) : 0;
+  // A4 reports unplaced photos in the plan. Never emit a partial set of
+  // photo sheets without that report, or let pdf-lib insert a blank page.
+  if (!plan && (result.unplaceable.length || !result.sheets)) {
+    throw new Error(`Check the photos fit on ${paper.label} paper before printing.`);
+  }
   const itemById = new Map(items.map((i) => [i.id, i]));
   const area = contentArea(options);
 
@@ -216,20 +249,21 @@ export const generatePdf = async (o: GenerateOptions): Promise<GenerateResult> =
     supported.has(ch.codePointAt(0)!) ? ch : " "
   ).join("").replace(/\s+/g, " ").trim() || APP_NAME;
 
-  const totalWork = items.length * 2 + result.sheets + 1;
+  const totalWork = items.length * (plan ? 2 : 1) + result.sheets + planSheets;
   let done = 0;
   const tick = (label: string) => {
     done += 1;
     o.onProgress?.(done, totalWork, label);
   };
 
-  // ---- Rasterise every photo once, at print resolution and again for the plan.
+  // ---- Rasterise every photo at print resolution, and again only for a plan.
   const printImages = new Map<string, PDFImage>();
   const planImages = new Map<string, PDFImage>();
 
   for (const item of items) {
     const src = sources.get(item.assetId);
     if (!src) {
+      if (!plan) throw new Error(`Missing photo ${item.label}. Reopen the journal before printing.`);
       tick(`Skipped ${item.label} — photo missing`);
       tick(`Skipped ${item.label}`);
       continue;
@@ -246,6 +280,7 @@ export const generatePdf = async (o: GenerateOptions): Promise<GenerateResult> =
     printImages.set(item.id, await pdf.embedJpg(full.bytes));
     tick(`Rendered ${item.label}`);
 
+    if (!plan) continue;
     const small = await rasterize(src, {
       crop: item.crop,
       rotation: item.rotation,
@@ -265,27 +300,7 @@ export const generatePdf = async (o: GenerateOptions): Promise<GenerateResult> =
   const coveragePct = (result.coverage * 100).toFixed(1);
 
   // ---- Page 1 onwards: the layout plan, spreads at actual size.
-  const planUnits = project.spreads
-    .map((s) => {
-      const t = spreadTemplate(s);
-      const f = t ? formatById(t.formatId) : undefined;
-      return t && f ? { itemId: s.id, copy: 1, w_mm: f.page_w_mm, h_mm: f.page_h_mm } : null;
-    })
-    .filter((x): x is NonNullable<typeof x> => x !== null);
-
-  const planOptions: PackOptions = {
-    sheetW_mm: A4.w_mm,
-    sheetH_mm: A4.h_mm,
-    margin_mm: PLAN_MARGIN_MM,
-    top_mm: PLAN_TOP_MM,
-    footer_mm: PLAN_FOOTER_MM,
-    gap_mm: PLAN_GAP_MM,
-    allowRotate: false,
-  };
-  const planPack = pack(planUnits, planOptions);
-  const planSheets = Math.max(1, planPack.sheets);
-
-  for (let s = 1; s <= planSheets; s++) {
+  for (let s = 1; plan && s <= planSheets; s++) {
     const page = pdf.addPage([mmToPt(A4.w_mm), mmToPt(A4.h_mm)]);
     const d = makeDraw(page, A4.h_mm);
 
@@ -301,7 +316,7 @@ export const generatePdf = async (o: GenerateOptions): Promise<GenerateResult> =
       MUTED,
     );
 
-    for (const p of planPack.placements.filter((x) => x.sheet === s)) {
+    for (const p of plan.placements.filter((x) => x.sheet === s)) {
       const spread = project.spreads.find((x) => x.id === p.itemId);
       const template = spread ? spreadTemplate(spread) : undefined;
       const fmt = template ? formatById(template.formatId) : undefined;
@@ -368,8 +383,9 @@ export const generatePdf = async (o: GenerateOptions): Promise<GenerateResult> =
 
   // ---- The cut sheets.
   for (let sheet = 1; sheet <= result.sheets; sheet++) {
-    const page = pdf.addPage([mmToPt(A4.w_mm), mmToPt(A4.h_mm)]);
-    const d = makeDraw(page, A4.h_mm);
+    const { w_mm: width, h_mm: height } = paper;
+    const page = pdf.addPage([mmToPt(width), mmToPt(height)]);
+    const d = makeDraw(page, height);
 
     const boxes: PlacedBox[] = [];
     for (const p of result.placements.filter((x) => x.sheet === sheet)) {
@@ -424,7 +440,7 @@ export const generatePdf = async (o: GenerateOptions): Promise<GenerateResult> =
       }
     }
 
-    if (cropMarks) drawCropMarks(d, rowsFromBoxes(boxes));
+    if (cropMarks) drawCropMarks(d, rowsFromBoxes(boxes), width);
 
     if (idLabels) {
       for (const b of boxes) {
@@ -454,15 +470,25 @@ export const generatePdf = async (o: GenerateOptions): Promise<GenerateResult> =
       }
     }
 
-    const sheetItems = boxes.length;
-    const usedArea = boxes.reduce((n, b) => n + b.w * b.h, 0);
-    const sheetCoverage = ((usedArea / (area.w * area.h)) * 100).toFixed(1);
+    if (paper.id === "a4") {
+      const sheetItems = boxes.length;
+      const usedArea = boxes.reduce((n, b) => n + b.w * b.h, 0);
+      const sheetCoverage = ((usedArea / (area.w * area.h)) * 100).toFixed(1);
 
-    drawFooterRule(d, font, bold, [
-      `${printedName} — sheet ${sheet} of ${result.sheets}`,
-      `${sheetItems} photo${sheetItems === 1 ? "" : "s"} on this sheet · ${sheetCoverage}% coverage`,
-      `Gap ${gap} mm · rotation ${allowRotate ? "on" : "off"} · ${photos} photos total`,
-    ]);
+      drawFooterRule(d, font, bold, [
+        `${printedName} — sheet ${sheet} of ${result.sheets}`,
+        `${sheetItems} photo${sheetItems === 1 ? "" : "s"} on this sheet · ${sheetCoverage}% coverage`,
+        `Gap ${gap} mm · rotation ${allowRotate ? "on" : "off"} · ${photos} photos total`,
+      ]);
+    } else {
+      // Keep the same 100 mm rule, even on 6 × 4 inch paper. The full
+      // journal name stays in the PDF metadata, clear of the scale and ticks.
+      d.text(SMALL_PRINT_AT_100, 7, height - 13.5, bold, 6.5);
+      drawRuler100(d, font, 7, height - 12);
+      const position = `Sheet ${sheet} of ${result.sheets}`;
+      d.text(position, width - 5 - d.textW(position, bold, 7), height - 10, bold, 7);
+      d.text(paper.label, width - 5 - d.textW(paper.label, font, 7), height - 6, font, 7, MUTED);
+    }
 
     tick(`Sheet ${sheet}`);
   }

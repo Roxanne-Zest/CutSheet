@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import type { PrintItem, OutputSettings } from "../types";
+import { journalPaper, sheetCount } from "../lib/journalPaper";
 import { orientedSize } from "../lib/geometry";
 import { labelsLandOnPhotos } from "../lib/printItems";
 import { assessCrop, AMBER_DPI } from "../lib/quality";
@@ -34,6 +35,7 @@ export function PrintCheck({ items, sizes, sheets, settings, busy, changed, canP
   }, 0), [items, sizes]);
   const prints = items.reduce((n, item) => n + item.copies, 0);
   const onPhoto = labelsLandOnPhotos(settings);
+  const paper = journalPaper(settings.paperSize);
   return (
     <StudioDialog title={busy ? "Preparing your PDF" : "Before you print"} onClose={onClose}>
       {busy ? (
@@ -45,8 +47,13 @@ export function PrintCheck({ items, sizes, sheets, settings, busy, changed, canP
       ) : (
         <div className="print-check">
           <div className="report">
-            <strong>{prints} {prints === 1 ? "print" : "prints"} · {sheets} A4 {sheets === 1 ? "sheet" : "sheets"}</strong>
-            <p>Print at Actual size (100%). Keep the layout plan on screen to save photo paper.</p>
+            <strong>{prints} {prints === 1 ? "print" : "prints"} · {sheetCount(sheets, paper.id)}</strong>
+            {paper.id === "a4" ? (
+              <p>Print at Actual size (100%). Keep the layout plan on screen to save photo paper.</p>
+            ) : (
+              <p>Choose {paper.label} paper and Actual size (100%). Turn off borderless enlargement.
+                This PDF contains only photo sheets. Measure the 100 mm rule on the first sheet before printing the rest.</p>
+            )}
           </div>
           {changed && <p className="warn">The layout or print settings have changed. Use this new PDF for the cut guide.</p>}
           {soft > 0 && <p className="warn">{soft} {soft === 1 ? "print is" : "prints are"} below {AMBER_DPI} dpi and may look soft.</p>}
@@ -54,10 +61,10 @@ export function PrintCheck({ items, sizes, sheets, settings, busy, changed, canP
           {!settings.cropMarks && <p className="warn">Cut marks are off. The pink lines in the guide won’t print.</p>}
           {!settings.shapeGuides && items.some((i) => i.shape !== "rect") &&
             <p className="warn">Curved guides are off. Follow the shapes on screen.</p>}
-          <button className="ghost" onClick={onCheck}><Icon name="printer" /> Check your printer</button>
+          <button className="ghost" onClick={onCheck}><Icon name="printer" /> Check your printer{paper.id !== "a4" && " on A4"}</button>
           <label className="check">
             <input type="checkbox" checked={checked} onChange={(e) => onChecked(e.target.checked)} />
-            I measured the 100 mm rule on plain paper.
+            I measured the 100 mm rule on {paper.id === "a4" ? "plain" : paper.label} paper.
           </label>
           <div className="row wrap">
             <button onClick={onClose}>Back</button>

@@ -4,6 +4,9 @@ import type { OutputSettings, PrintItem, Project } from "../types";
 import { cutGuide, savingSuggestion } from "../lib/cutGuide";
 import type { CutStep } from "../lib/cutGuide";
 import type { PackResult } from "../lib/packer";
+import { JOURNAL_PAPERS, journalPaper } from "../lib/journalPaper";
+import { fitSuggestion } from "../lib/packProject";
+import { round } from "../lib/units";
 import { effectiveGap, labelsFitGap, labelsLandOnPhotos } from "../lib/printItems";
 import type { Source } from "../lib/raster";
 import { Icon } from "./Icon";
@@ -42,18 +45,57 @@ function Switch({ label, checked, onChange }: {
   );
 }
 
+// A partial preview could be mistaken for a complete set of cut sheets.
+function PaperFit({ result, project, items, onSettings, onLocate }:
+  Pick<PrintStudioProps, "result" | "project" | "items" | "onSettings" | "onLocate">
+) {
+  const paper = journalPaper(project.settings.paperSize);
+  const repair = useMemo(() => fitSuggestion(items, project.settings), [items, project.settings]);
+  const skipped = new Set(result.unplaceable.map((u) => u.itemId));
+  const n = result.unplaceable.length;
+  return (
+    <section className="paper-fit">
+      <h2 role="status">{count(n, "print")} {n === 1 ? "doesn’t" : "don’t"} fit on {paper.label}</h2>
+      <p>There’s {round(result.area.w)} × {round(result.area.h)} mm for photos after margins and the ruler.
+        Choose another paper size or edit the photos below.</p>
+      {repair && <button className="primary" onClick={() => onSettings(repair.patch)}>{repair.label}</button>}
+      <div className="paper-fit-list">
+        {items.filter((p) => skipped.has(p.id)).map((p) => (
+          <button key={p.id} onClick={() => onLocate(p)}>
+            <span>Page {project.spreads.findIndex((s) => s.id === p.fromSpread) + 1} · {p.label}</span>
+            {p.w_mm} × {p.h_mm} mm <Icon name="next" size={16} />
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function PrintSettings({ project, result, items, onSettings, onView, labelsInGap }:
   Pick<PrintStudioProps, "project" | "result" | "items" | "onSettings" | "onView"> & { labelsInGap: boolean }
 ) {
   const s = project.settings;
+  const paper = journalPaper(s.paperSize);
   const gap = effectiveGap(s.gap_mm, s.bleed_mm);
   const tip = useMemo(() => savingSuggestion(result, items, s), [result, items, s]);
+  const sheetLabel = paper.id === "a4" || paper.id === "a5" ? `${paper.label} sheet` : "sheet";
   const rotated = result.placements.filter((p) => p.rotated).length;
   return (
     <section>
       <h2>Print settings</h2>
-      <div className="report print-usage" aria-live="polite">
-        <strong>{count(result.placements.length, "print")} · {count(result.sheets, "A4 sheet")}</strong>
+      <label className="format-select paper-size">
+        Paper size
+        <select aria-label="Paper size" value={paper.id}
+          onChange={(e) => onSettings({ paperSize: journalPaper(e.target.value).id })}>
+          {JOURNAL_PAPERS.map((p) => (
+            <option key={p.id} value={p.id}>{p.label} · {p.w_mm} × {p.h_mm} mm</option>
+          ))}
+        </select>
+      </label>
+      {result.unplaceable.length ? (
+        <p className="hint warn">Printing and cutting are paused until all photos fit. Your photos keep their original sizes.</p>
+      ) : <div className="report print-usage" aria-live="polite">
+        <strong>{count(result.placements.length, "print")} · {count(result.sheets, sheetLabel)}</strong>
         <progress value={result.coverage} max={1} aria-label="Printable area used" />
         {(result.coverage * 100).toFixed(1)}% of printable area used
         {tip && (
@@ -70,7 +112,7 @@ function PrintSettings({ project, result, items, onSettings, onView, labelsInGap
             )}
           </>
         )}
-      </div>
+      </div>}
       <h3>Cut settings</h3>
       <div className="print-pair">
         <button aria-pressed={gap === 0} onClick={() => onSettings({ gap_mm: 0, bleed_mm: 0 })}>
@@ -106,7 +148,7 @@ function PrintSettings({ project, result, items, onSettings, onView, labelsInGap
       {labelsLandOnPhotos(s) && (
         <p className="hint warn">P-ID numbers print on the corner of each photo. Choose a 3 mm gap or turn labels off to keep photos clear.</p>
       )}
-      <button className="print-open-cut" disabled={!result.sheets} onClick={() => onView("cut")}>
+      <button className="print-open-cut" disabled={!result.sheets || !!result.unplaceable.length} onClick={() => onView("cut")}>
         <Icon name="cut" /> Open cut guide <Icon name="next" />
       </button>
     </section>
@@ -156,7 +198,7 @@ function CutControls({ step, index, total, move, project, result, sources, onVie
           {last ? "Finish" : "Next"} <Icon name={last ? "check" : "right"} />
         </button>
       </div>
-      <p className="hint">Pink lines only appear on screen. {project.settings.cropMarks
+      <p className="hint">{journalPaper(project.settings.paperSize).label} paper · Pink lines only appear on screen. {project.settings.cropMarks
         ? "Match them to the printed ticks." : "Printed crop marks are off."}</p>
       {step.strip && (
         <>
@@ -211,7 +253,7 @@ export function PrintStudio(props: PrintStudioProps) {
   return (
     <>
       <aside ref={rail} className="rail right studio-print-rail">
-        {props.needsExport && <p className="warn" role="status">Changes since your last PDF. Export again before cutting.</p>}
+        {props.needsExport && !result.unplaceable.length && <p className="warn" role="status">Changes since your last PDF. Export again before cutting.</p>}
         {view === "cut" && step
           ? <CutControls {...props} step={step} index={index} total={steps.length} move={move} />
           : <PrintSettings {...props} labelsInGap={labelsInGap} />}
@@ -219,7 +261,9 @@ export function PrintStudio(props: PrintStudioProps) {
       </aside>
       <main className="studio-stage studio-print-stage">
         {navigation}
-        {!sheet ? (
+        {result.unplaceable.length ? (
+          <PaperFit {...props} />
+        ) : !sheet ? (
           <div className="empty-state">
             <p>No photos on paper yet.</p>
             <button onClick={() => onView("arrange")}>Return to journal</button>

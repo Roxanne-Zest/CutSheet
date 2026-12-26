@@ -11,6 +11,7 @@ import { checkPrintFixes } from "./printFixes.mjs";
 import { checkStudio } from "./studioChecks.mjs";
 import { checkLayouts } from "./layouts.mjs";
 import { checkFrames } from "./frames.mjs";
+import { checkPaper } from "./paper.mjs";
 import { PDFDocument } from "pdf-lib";
 import { inflateSync } from "node:zlib";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -343,6 +344,7 @@ if (rulersFound === expectedSheets && expectedSheets > 0) {
   await checkWorkspace(browser, URL_);
   await checkLayouts(browser, URL_);
   await checkFrames(browser, URL_);
+  await checkPaper(browser, URL_);
   await browser.close();
 };
 

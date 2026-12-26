@@ -111,7 +111,7 @@
   container-type: size;
 }
 .studio-sheet {
-  width: min(calc((100cqh - 44px) * 210 / 297), 100cqw - 44px);
+  width: min(calc((100cqh - 44px) * var(--sheet-ratio)), 100cqw - 44px);
   position: relative;
   background: white;
   box-shadow: 0 9px 24px #22365829, 0 1px 3px #192e4d22;
@@ -185,8 +185,32 @@
   .studio-print-rail h3 { margin-top: 10px; }
   .studio-print-rail p { margin-block: 8px; }
   .studio-print-rail .print-usage { padding: 9px 12px; }
-  .print-desk .studio-sheet { width: min(calc((100cqh - 24px) * 210 / 297), 100cqw - 28px); }
+  .print-desk .studio-sheet { width: min(calc((100cqh - 24px) * var(--sheet-ratio)), 100cqw - 28px); }
   .studio-print-stage > .hint { display: none; }
   .sheet-pager { padding-block: 0; font-size: 13px; margin: 0 0 10px; }
   .sheet-pager button { padding-inline: 6px; }
 }
+
+.paper-size select { color: var(--ink); font-size: 13px; font-weight: 600; min-height: 40px; }
+.paper-fit {
+  width: min(430px, 100% - 32px);
+  margin: auto;
+  padding: clamp(14px, 3vw, 26px);
+  background: var(--panel);
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  box-shadow: 0 4px 18px #1b355514;
+  overflow-y: auto;
+}
+.paper-fit h2 { font: 700 22px/1.25 Fraunces, Georgia, serif; margin: 0; }
+.paper-fit p { font-size: 14px; line-height: 1.5; color: var(--muted); margin: 9px 0 14px; }
+.paper-fit-list { display: grid; gap: 6px; margin-top: 14px; }
+.paper-fit-list button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  font-size: 13px;
+  padding: 10px;
+}
+.paper-fit-list span { margin-right: auto; }
