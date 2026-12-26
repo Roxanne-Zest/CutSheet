@@ -104,7 +104,7 @@ export function savingSuggestion(result: PackResult, items: PrintItem[], setting
   if (!allowRotate) options.push({ allowRotate: true });
   if (gap_mm || bleed_mm) options.push({ allowRotate: true, gap_mm: 0, bleed_mm: 0 });
   for (const patch of options) {
-    const next = packProject(items, patch.gap_mm ?? gap_mm, patch.bleed_mm ?? bleed_mm, true).result;
+    const next = packProject(items, patch.gap_mm ?? gap_mm, patch.bleed_mm ?? bleed_mm, true, settings.paperSize).result;
     if (!next.unplaceable.length && next.sheets < result.sheets) {
       return { patch, saved: result.sheets - next.sheets };
     }

@@ -14,6 +14,7 @@ export async function checkArrangeFixes(browser, url) {
   const importPhotos = async (...ids) => {
     // Use the visible button. Setting files on a hidden input can bypass the
     // project dialog while the previous journal is still being saved.
+    await click("Photos");
     const [chooser] = await Promise.all([page.waitForEvent("filechooser"), click("Add photos")]);
     await chooser.setFiles(photos(...ids));
     await page.getByRole("dialog", { name: "Arrange a trip" }).waitFor();

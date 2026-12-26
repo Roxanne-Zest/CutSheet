@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { inspectPdf } from "../pdfInspect";
+import { PRINT_AT_100 } from "../printInstructions";
+import { ptToMm } from "../units";
 import { toPdf } from "./exportPath";
-import { pdfFitError } from "./pdfFit";
+import { pdfFitError, SILHOUETTE } from "./pdfFit";
 
 const rectangle = (w: number, h: number, marks: boolean) => ({
   name: "Rectangle", w_mm: w, h_mm: h, registrationMarks: marks,
@@ -12,6 +15,24 @@ const rectangle = (w: number, h: number, marks: boolean) => ({
 });
 
 describe("A4 cut path PDF fit", () => {
+  it.each(["Rectangle", "W".repeat(125)])("keeps both instructions clear of the Silhouette bracket and on the page (%#)", async (name) => {
+    const data = await toPdf({ ...rectangle(180, 219, true), name });
+    const task = getDocument({ data, verbosity: 0 });
+    try {
+      const page = await (await task.promise).getPage(1);
+      const { items } = await page.getTextContent();
+      const lines = items.filter((item) => "str" in item);
+      for (const text of [PRINT_AT_100, "test cut before trusting"]) {
+        const line = lines.find((item) => item.str.includes(text))!;
+        const x = line.transform[4];
+        expect(ptToMm(x)).toBeGreaterThan(SILHOUETTE.margin_mm + SILHOUETTE.legLength_mm);
+        expect(x + line.width).toBeLessThan(page.view[2]);
+      }
+    } finally {
+      await task.destroy();
+    }
+  });
+
   it.each([
     { marks: false, w: 186, h: 255, left: 12, top: 12 },
     { marks: true, w: 180, h: 219, left: 15, top: 39 },

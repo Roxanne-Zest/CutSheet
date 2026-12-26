@@ -1,4 +1,4 @@
-import type { JournalFormat, Slot, Template, TemplateTag } from "../types";
+import type { DecorationGuide, JournalFormat, Slot, Template, TemplateTag } from "../types";
 import { FORMATS } from "./formats";
 import { clamp, round } from "../lib/units";
 
@@ -61,12 +61,46 @@ const grid = (f: JournalFormat, cols: number, rows: number): Slot[] => {
   return out;
 };
 
+const heroPlusTwo = (f: JournalFormat): Slot[] => {
+  const b = innerBox(f);
+  const g = gutter(f.page_w_mm, f.page_h_mm);
+  const heroH = b.h * 0.62;
+  const restH = b.h - heroH - g;
+  const halfW = (b.w - g) / 2;
+  return [
+    slot(1, b.x, b.y, b.w, heroH),
+    slot(2, b.x, b.y + heroH + g, halfW, restH),
+    slot(3, b.x + halfW + g, b.y + heroH + g, halfW, restH),
+  ];
+};
+
+/** Centre a real 7 mm tape strip between two rows of photos. */
+const divider = (f: JournalFormat): DecorationGuide => {
+  const b = innerBox(f);
+  return { kind: "washi", x_mm: b.x, y_mm: b.y + (b.h - 7) / 2, w_mm: b.w, h_mm: 7 };
+};
+
+const dividedRows = (f: JournalFormat, stickerSize = 0): Slot[] => {
+  const b = innerBox(f);
+  const g = gutter(f.page_w_mm, f.page_h_mm);
+  const h = divider(f).y_mm - b.y - g;
+  const w = stickerSize ? b.w - stickerSize - g : b.w;
+  return [
+    slot(1, b.x, b.y, w, h),
+    slot(2, b.x + b.w - w, b.y + b.h - h, w, h),
+  ];
+};
+
+const stickerSize = (f: JournalFormat) => Math.round(innerBox(f).w * 0.3);
+
 export type LayoutGenerator = {
   key: string;
   name: string;
   note: string;
   tags: TemplateTag[];
+  manualOnly?: boolean;
   make: (f: JournalFormat) => Slot[];
+  guides?: (f: JournalFormat, slots: Slot[]) => DecorationGuide[];
 };
 
 export const LAYOUT_GENERATORS: LayoutGenerator[] = [
@@ -144,18 +178,7 @@ export const LAYOUT_GENERATORS: LayoutGenerator[] = [
     name: "Hero + 2",
     note: "A large photo above two smaller ones.",
     tags: ["hero", "grid"],
-    make: (f) => {
-      const b = innerBox(f);
-      const g = gutter(f.page_w_mm, f.page_h_mm);
-      const heroH = b.h * 0.62;
-      const restH = b.h - heroH - g;
-      const halfW = (b.w - g) / 2;
-      return [
-        slot(1, b.x, b.y, b.w, heroH),
-        slot(2, b.x, b.y + heroH + g, halfW, restH),
-        slot(3, b.x + halfW + g, b.y + heroH + g, halfW, restH),
-      ];
-    },
+    make: heroPlusTwo,
   },
   {
     key: "corner-stack",
@@ -189,12 +212,108 @@ export const LAYOUT_GENERATORS: LayoutGenerator[] = [
       ];
     },
   },
+  {
+    key: "framed-80",
+    name: "Full page · 80%",
+    note: "One photo at 80% of the page width and height, with a border on all four sides.",
+    tags: ["hero"],
+    manualOnly: true,
+    make: ({ page_w_mm: w, page_h_mm: h }) => [slot(1, w / 10, h / 10, w * 0.8, h * 0.8)],
+  },
+  {
+    key: "hero-bottom",
+    name: "Hero at bottom",
+    note: "A large square photo at the foot of the page with room for notes above.",
+    tags: ["hero", "writing"],
+    manualOnly: true,
+    make: (f) => {
+      const b = innerBox(f);
+      return [slot(1, b.x, b.y + b.h - b.w, b.w, b.w)];
+    },
+  },
+  {
+    key: "hero-bottom-2",
+    name: "2 above hero",
+    note: "Two smaller photos above the main photo.",
+    tags: ["hero", "grid"],
+    manualOnly: true,
+    // Mirror the positions only. The existing hero photo stays in S1.
+    make: (f) => heroPlusTwo(f).map((s) => ({ ...s, y_mm: round(f.page_h_mm - s.y_mm - s.h_mm, 2) })),
+  },
+  {
+    key: "hero-bottom-3",
+    name: "3 above hero",
+    note: "Three portraits across the top and one large photo below.",
+    tags: ["hero", "editorial"],
+    manualOnly: true,
+    make: (f) => {
+      // Mirror the authored A5 Hero plus three within its 128 × 190 mm live area.
+      const b = innerBox(f);
+      const h = round(b.h * 110 / 190, 2);
+      const w = round(b.w * 40 / 128, 2);
+      return [
+        slot(1, b.x, b.y + b.h - h, b.w, h),
+        ...[0, 0.5, 1].map((offset, i) =>
+          slot(i + 2, b.x + (b.w - w) * offset, b.y + b.h * 13 / 190, w, b.h * 62 / 190)),
+      ];
+    },
+  },
+  {
+    key: "washi-7",
+    name: "7 mm washi",
+    note: "Two photos with space for a 7 mm strip of washi tape between them.",
+    tags: ["grid"],
+    manualOnly: true,
+    make: (f) => dividedRows(f),
+    guides: (f) => [divider(f)],
+  },
+  {
+    key: "washi-12",
+    name: "12 mm washi",
+    note: "Three photos down the left and a 12 mm strip of washi tape beside your notes.",
+    tags: ["strip", "writing"],
+    manualOnly: true,
+    make: (f) => {
+      const b = innerBox(f);
+      const g = gutter(f.page_w_mm, f.page_h_mm);
+      const w = (b.w - 12 - 2 * g) * 0.6;
+      const h = round((b.h - 2 * g) / 3, 2);
+      return [0, 0.5, 1].map((offset, i) => slot(i + 1, b.x, b.y + (b.h - h) * offset, w, h));
+    },
+    guides: (f, [photo]) => [{
+      kind: "washi",
+      x_mm: round(photo.x_mm + photo.w_mm + gutter(f.page_w_mm, f.page_h_mm), 2),
+      y_mm: photo.y_mm, w_mm: 12, h_mm: innerBox(f).h,
+    }],
+  },
+  {
+    key: "stickers",
+    name: "Sticker spaces",
+    note: "Two photos, space for a sticker beside each and an optional 7 mm washi strip.",
+    tags: ["editorial"],
+    manualOnly: true,
+    make: (f) => dividedRows(f, stickerSize(f)),
+    guides: (f, photos) => {
+      const b = innerBox(f);
+      const size = stickerSize(f);
+      return [
+        ...photos.map((photo, i): DecorationGuide => ({
+          kind: "sticker",
+          x_mm: i === 0 ? b.x + b.w - size : b.x,
+          y_mm: round(photo.y_mm + (photo.h_mm - size) / 2, 2),
+          w_mm: size, h_mm: size,
+        })),
+        divider(f),
+      ];
+    },
+  },
 ];
 
 const build = (): Template[] => {
   const out: Template[] = [];
   for (const f of FORMATS) {
     for (const g of LAYOUT_GENERATORS) {
+      const slots = g.make(f);
       out.push({
         // Double underscore keeps these clear of the seed's hand-written ids.
         id: `${f.id}__${g.key}`,
@@ -203,7 +322,9 @@ const build = (): Template[] => {
         note: g.note,
         tags: g.tags,
         origin: "generated",
-        slots: g.make(f),
+        slots,
+        ...(g.manualOnly && { manualOnly: true }),
+        ...(g.guides && { guides: g.guides(f, slots) }),
       });
     }
   }

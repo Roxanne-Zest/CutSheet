@@ -1,15 +1,7 @@
 import type { Placement, Template } from "../types";
 import { templatesForFormat } from "../data/templates";
 
-/**
- * Switching layouts is the one action in the editor that can destroy work.
- *
- * Adding a spread is always safe, so that is what picking a layout does.
- * Re-flowing the spread you are on is deliberate, and if it would leave photos
- * with nowhere to go the editor asks first. These are the two things it needs
- * to know to make that call.
- */
-
+// Layout changes that leave a photo without a slot require confirmation.
 /** How many placed photos have no slot to land in under `next`. */
 export const dropCount = (
   placements: Placement[],
@@ -28,7 +20,15 @@ export const remapTemplate = (
   t: Template,
   formatId: string,
 ): Template | undefined => {
-  const candidates = templatesForFormat(formatId);
+  const available = templatesForFormat(formatId);
+  // An explicitly chosen layout keeps its variant across journal sizes.
+  // A regular layout never acquires reserved space for decorations by chance.
+  if (t.manualOnly) {
+    const variantId = formatId + t.id.slice(t.formatId.length);
+    const same = available.find((c) => c.manualOnly && c.id === variantId);
+    if (same) return same;
+  }
+  const candidates = available.filter((c) => !c.manualOnly);
   if (candidates.length === 0) return undefined;
   const score = (c: Template) =>
     Math.abs(c.slots.length - t.slots.length) * 10 -

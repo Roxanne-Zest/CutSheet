@@ -9,7 +9,7 @@ Four tools that share one promise:
 | **Reference card** | Finding out whether your printer scales at all. One page of shapes at known sizes. |
 | **Sheet sizer** | Artwork somebody else made. Measure one sticker, print the sheet at true size. |
 | **Cut path** | A sticker with a messy painted-on border. Throw that edge away and build a real vector cut path. |
-| **Journal** | Arrange a collection into journal pages, pack the prints onto A4 and follow the cuts strip by strip. |
+| **Journal** | Arrange a collection into journal pages, pack the prints onto your choice of paper and follow the cuts strip by strip. |
 
 ```
 Journal                       Sheet sizer
@@ -21,7 +21,7 @@ Drop photos into slots        Drag a line across one circle
         ↓                             ↓
 Add more spreads              PDF at true physical size
         ↓                             ↓
-Generate → A4 PDF             Print at 100% → punch
+Generate → Print PDF          Print at 100% → punch
         ↓
 Print at 100% → guillotine
 ```
@@ -40,14 +40,14 @@ Print at 100% → guillotine
    **All pages** to drag pages into order or use the arrow buttons. Drag a
    photo between slots or select **Swap** and pick another slot. Undo and
    redo cover layout and print changes. Removing a source photo is permanent.
-2. **Print sheets** shows the actual packed A4 sheets. Choose **Trimmer** for
+2. **Print sheets** shows how your photos fit on the selected paper. Choose **Trimmer** for
    shared cuts or **Scissors** for 3 mm gaps. If a different setting saves a
    sheet, the preview offers the change. **Before you print** shows the paper
    count and flags low resolution, labels on photos and missing cut marks.
    New journals start with photo numbers off. If you enable them with less
    than 3 mm between photos, check the warning before printing.
-   The PDF starts with the layout plan. Use the page numbers shown for photo
-   paper and print at 100% / Actual size.
+   The A4 PDF starts with a layout plan. The three smaller paper sizes
+   export just the photo sheets. Print the indicated pages at 100% / Actual size.
 3. **Cut guide** highlights each horizontal cut, then each strip in order.
    Select a print to see **Where it goes**, then **Back to sheet** to resume
    the same step. **Show cut guide** takes you there after download.
@@ -87,6 +87,62 @@ The marked PDF allows 180 × 219 mm to keep clear of the registration marks.
 If the cut is too large, reduce the width or border, or keep the full size
 using SVG or PNG. The PDF options never shrink artwork to fit.
 
+### Choosing photo paper
+
+In **Journal → Print sheets → Paper size**, choose the paper loaded in your
+printer. The choice is saved with this journal. A4 is the default for both
+new and existing journals. Changing paper repacks the same prints and copies
+at their chosen size. Change **Journal size** only if the book itself changes.
+
+| Paper | PDF sheet in mm | Space for photos in mm |
+|---|---|---|
+| 6 × 4 in | 152.4 × 101.6 | 142.4 × 80.6 |
+| 7 × 5 in | 177.8 × 127 | 167.8 × 106 |
+| A5 | 148 × 210 | 138 × 189 |
+| A4 | 210 × 297 | 200 × 274 |
+
+The inch sizes use landscape sheets to make room for the 100 mm rule.
+The available space already accounts for the margins and ruler. Bleed and
+gaps take space inside that area. **Rotate to fit** can turn individual
+prints on paper while keeping their orientation in the journal.
+
+If even one print is too big, the app lists the affected pages and pauses
+printing and cutting. Select a photo to edit it or use the suggested
+setting if one fits the whole job. A change of paper after export needs
+a new PDF before you use the cut guide.
+
+For 6 × 4, 7 × 5 and A5, print all the PDF pages. Select the matching paper
+size, choose **Actual size (100%)** and turn off fit-to-page and borderless
+enlargement. Measure the rule on the first sheet before printing the rest.
+The separate reference card still uses A4. To check a photo’s destination,
+select it in **Print sheets** or **Cut guide**.
+
+### Editing a page
+
+Select a numbered thumbnail under the book. **Layouts** opens in **Change layout**
+mode for that page. On smaller screens, tap **Layout** below the book to open
+the same controls. Choosing a layout updates the selected page. If photos
+would lose their slots, you can cancel. Use **Add spread** to append a page.
+**Delete** beside the page number removes that page after confirmation. Its
+photos stay in the tray and **Undo** restores the page.
+
+All six formats have seven extra layouts you can choose by hand.
+**Full page · 80%** leaves 10% of the page width or height at each edge.
+**Hero at bottom** leaves space above for writing. Two more layouts place
+two or three smaller photos above the main image. **Washi & stickers** has
+7 mm horizontal tape, 12 mm vertical tape and suggested sticker positions.
+The coloured guides appear only in the editor. They reserve space without
+adding anything to the photo sheets.
+
+Select a photo and choose **Turn & fill** to rotate it a quarter turn and
+reset the zoom to fill its frame. Different proportions will crop the edges.
+For a wider or narrower photo, select **Resize frame** and drag either side.
+You can also focus a handle and use the arrow keys for 1 mm steps, or hold
+Shift for 0.1 mm. The height stays fixed. **Reset frame width** restores
+the layout's width. A custom width belongs to that frame on that page.
+Changing its layout or journal size replaces those widths. After resizing,
+export a new PDF before cutting.
+
 ### Arranging a trip
 
 Dropping two hundred holiday photos in and placing them by hand is two hundred
@@ -106,8 +162,8 @@ first pass:
   happen to share a horizon, and the clock alone would collapse a burst with
   whatever you turned round and photographed next. The ones it sets aside stay
   in your tray; nothing is deleted.
-- **The layout is chosen to suit the photos**, not the other way round: it
-  scores every layout in your format on how much of each photo the crop would
+- **The layout is chosen to suit the photos.** The arranger leaves the seven
+  manual layouts for you to choose. It scores the others on how much each crop would
   throw away and how soft it would print at that size, and works back from the
   end of each day so a day of seven photos does not finish with two lonely
   pages.
@@ -260,7 +316,8 @@ at a time to reduce CPU contention during border measurements.
 |---|---|
 | `data/formats.ts` | The six journal page sizes |
 | `data/templates.ts` | 45 hand-drawn layouts + the registry both sets feed |
-| `data/generated.ts` | 12 parametric generators → 72 templates |
+| `data/generated.ts` | 19 layouts across six sizes, including seven manual choices per size |
+| `lib/frames.ts` | Per-page frame widths and crop fitting |
 | `lib/refCard.ts` | The scale reference card: shapes, punch bleed, layout |
 | `lib/imperial.ts` | Which millimetre sizes really are inch fractions |
 | `lib/sheetSizer.ts` | Sizer arithmetic: scale, dpi, fit vs tile |
@@ -284,9 +341,10 @@ at a time to reduce CPU contention during border measurements.
 | `lib/packer.ts` | Shelf packer: full-width rows for a guillotine |
 | `lib/raster.ts` | Canvas rendering, shared by preview and PDF |
 | `lib/photoImport.ts` | Photo metadata and near-duplicate signatures |
+| `lib/journalPaper.ts` | Journal print sizes and space reserved for the rule |
 | `lib/packProject.ts` | Shared layout for the preview, cut guide and PDF |
 | `lib/pdfRaster.ts` | High-resolution photo output for the journal PDF |
-| `lib/pdf.ts` | A4 output: layout plan, sheets, ruler, crop marks |
+| `lib/pdf.ts` | Journal output with true-size sheets, ruler, crop marks and an A4 layout plan |
 | `lib/db.ts` | IndexedDB persistence |
 
 `PrintItem` is the seam. It carries finished physical size as a chosen value,

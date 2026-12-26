@@ -399,6 +399,7 @@ const run = async () => {
   else fail(`after reload ${afterReload} spreads, expected ${promised}`);
 
   // ---- clearing the photos empties the slots but keeps the spreads
+  await page.getByRole("button", { name: "Photos", exact: true }).click();
   await page.locator('.rail button:has-text("Clear photos")').click();
   const warning = (await page.locator(".rail .confirm").innerText()).replace(/\s+/g, " ");
   if (/9 of them are in a spread/.test(warning)) {

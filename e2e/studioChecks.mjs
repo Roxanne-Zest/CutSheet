@@ -132,6 +132,7 @@ export async function checkStudio(page, out) {
   assert.ok(shared > 0);
   await click("Project options");
   await click("New project");
+  await click("Photos");
   await click("Clear photos");
   await click("Remove all 4");
   await page.getByText("Photos used in other journals were kept in the tray.").waitFor();

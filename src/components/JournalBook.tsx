@@ -1,8 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import type { Crop, JournalFormat, PrintItem, Project, Spread } from "../types";
-import { templateById } from "../data/templates";
-import { resolveShape } from "../lib/printItems";
+import type { Crop, FrameWidth, JournalFormat, PrintItem, Project, Spread } from "../types";
+import { resolveShape, spreadTemplate } from "../lib/printItems";
 import type { Source } from "../lib/raster";
 import { Icon } from "./Icon";
 import { SpreadView } from "./SpreadView";
@@ -21,6 +20,7 @@ type Props = {
   onDrop: (target: SlotRef, assetId: string) => void;
   onSwap: (from: SlotRef, to: SlotRef) => void;
   onCrop: (target: SlotRef, crop: Crop) => void;
+  onResize?: (size: FrameWidth) => void;
   onPage: (id: string) => void;
   onMove: (id: string, index: number) => void;
   overview: boolean;
@@ -95,7 +95,8 @@ export function JournalBook(props: Props) {
 
   const { page_w_mm: w, page_h_mm: h } = format;
   const narrow = size.width < 540;
-  const bookScale = Math.max(0.4, Math.min(
+  const focusFrame = narrow && props.onResize && !overview;
+  const bookScale = focusFrame ? Math.max(0.4, Math.min((size.width - 48) / w, (size.height - 48) / h)) : Math.max(0.4, Math.min(
     (size.width - (narrow ? 36 : 174)) / (2 * w),
     (size.height - (narrow ? 108 : 72)) / h,
     410 / w,
@@ -109,7 +110,7 @@ export function JournalBook(props: Props) {
   }
 
   function page(spread: Spread, scale: number, interactive = true) {
-    const template = templateById(spread.templateId);
+    const template = spreadTemplate(spread);
     if (!template) return null;
     const target = (id: string) => ({ spreadId: spread.id, slotId: id });
     return (
@@ -123,6 +124,7 @@ export function JournalBook(props: Props) {
         labels={labels.get(spread.id) ?? new Map()}
         shapeOf={(slot, pl) => resolveShape(slot, pl, project.settings)}
         interactive={interactive}
+        onResize={interactive && spread.id === spreadId ? props.onResize : undefined}
         onSelectSlot={(id) => props.onSelect(target(id))}
         onDropAsset={(id, asset) => props.onDrop(target(id), asset)}
         onCropChange={(id, crop) => props.onCrop(target(id), crop)}
@@ -191,6 +193,8 @@ export function JournalBook(props: Props) {
               </div>
             ))}
           </div>
+        ) : focusFrame ? (
+          <div className="jb-focus">{leaf(active)}</div>
         ) : (
           <div className={`jb-facing${narrow ? " compact" : ""}`}>
             <button aria-label="Previous two pages" onClick={() => showPage(left - 2)} disabled={!left}>
@@ -207,7 +211,7 @@ export function JournalBook(props: Props) {
           </div>
         )}
       </div>
-      {!overview && count > 1 && (
+      {!overview && !focusFrame && count > 1 && (
         <div className="jb-strip" ref={strip} aria-label="Journal pages" role="group">
           {spreads.map((s, i) => (
             <button
@@ -226,7 +230,10 @@ export function JournalBook(props: Props) {
       <p className="jb-help">
         {overview
           ? "Drag pages to reorder them, or use the arrows below each page."
-          : slotId
+          : focusFrame ? "Drag either edge to change the width."
+          : props.onResize
+              ? "Drag a side to change the width. Arrow keys move 1 mm, Shift + arrow moves 0.1 mm."
+            : slotId
             ? "Drag or use the arrow keys to pan. Scroll over the photo to zoom."
             : "Drag photos to swap them, or select one to crop and edit."}
       </p>
@@ -237,6 +244,7 @@ export function JournalBook(props: Props) {
         </button>
         <strong aria-live="polite">
           {overview ? `${count} page${count === 1 ? "" : "s"}`
+            : focusFrame ? `Page ${active + 1}`
             : <>{left + 1}{left + 1 < count && `–${left + 2}`} of {count}</>}
         </strong>
         {props.toolbar}

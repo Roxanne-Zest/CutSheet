@@ -6,6 +6,8 @@
  * been applied), which is what keeps crop maths stable across rotate.
  */
 
+import type { PaperSize } from "./lib/journalPaper";
+
 export type SlotShape = "rect" | "rounded" | "circle" | "arch";
 
 export type Slot = {
@@ -35,6 +37,15 @@ export type TemplateTag =
   | "writing"     // leaves deliberate space for text
   | "seasonal";   // works well for a dated/event spread
 
+/** Reserved space on the journal page. Guides never take photos or generate prints. */
+export type DecorationGuide = {
+  kind: "washi" | "sticker";
+  x_mm: number;
+  y_mm: number;
+  w_mm: number;
+  h_mm: number;
+};
+
 export type Template = {
   id: string;
   formatId: string;
@@ -48,6 +59,9 @@ export type Template = {
    * the picker groups them so near-identical names stay tellable apart.
    */
   origin?: "authored" | "generated";
+  /** Chosen explicitly in the layout picker, never by Arrange a trip. */
+  manualOnly?: boolean;
+  guides?: DecorationGuide[];
   slots: Slot[];
 };
 
@@ -76,7 +90,11 @@ export type Spread = {
   id: string;
   templateId: string;
   placements: Placement[];
+  /** Optional horizontal edits belong to the frame on this page, even if its photo moves. */
+  frames?: Record<string, FrameWidth>;
 };
+
+export type FrameWidth = Pick<Slot, "x_mm" | "w_mm">;
 
 export type Asset = {
   id: string;
@@ -141,6 +159,8 @@ export type SheetPlacement = {
 };
 
 export type OutputSettings = {
+  /** Printer stock, independent of the journal format. Absent on older journals. */
+  paperSize?: PaperSize;
   gap_mm: 0 | 1 | 2 | 3;
   allowRotate: boolean;
   cropMarks: boolean;
@@ -168,6 +188,7 @@ export type Project = {
 };
 
 export const DEFAULT_SETTINGS: OutputSettings = {
+  paperSize: "a4",
   gap_mm: 0,
   allowRotate: true,
   cropMarks: true,

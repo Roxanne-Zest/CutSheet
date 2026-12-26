@@ -6,6 +6,7 @@ import type { ArtworkFrame } from "../lib/cutpath/artworkFrame";
 import type { Rgb } from "../lib/cutpath/composite";
 import { MM_PER_INCH } from "../lib/units";
 import type { CutPathRequest, CutPathResponse } from "../workers/cutpath.worker";
+import workerUrl from "../workers/cutpath.worker?worker&url";
 import { StickerSamples } from "./StickerSamples";
 
 /**
@@ -28,6 +29,7 @@ import { StickerSamples } from "./StickerSamples";
  */
 const WORK_MAX_PX = 1400;
 const DEBOUNCE_MS = 120;
+const WORKER_STARTUP_MS = 15_000;
 const validWidth = (text: string) => Number.isFinite(Number(text)) && Number(text) >= 1;
 
 type TraceEdit = Partial<Pick<CutPathSettings, "border_mm" | "backgroundTolerance">>;
@@ -170,6 +172,8 @@ export function CutPathPanel() {
   const [paneWidth, setPaneWidth] = useState(0);
 
   const workerRef = useRef<Worker | null>(null);
+  const startupTimer = useRef<number | undefined>(undefined);
+  const lastSent = useRef(0);
   const requestId = useRef(0);
   const openRequest = useRef(0);
   const fileRef = useRef<HTMLInputElement | null>(null);
@@ -181,6 +185,17 @@ export function CutPathPanel() {
   const acceptTrace = useEffectEvent((next: CutPathResponse) => {
     if (next.id !== requestId.current) return;
     setTraceError(null);
+    // Size a sheet before applying any queued edits. An inset at the initial
+    // 48 mm can erase smaller stickers, making a sheet look like one sticker.
+    // Measure again at sheet size so Auto makes the same choices as it would
+    // if the user had waited for the preview before editing.
+    if (!widthTouched.current && next.stats.stickers >= 2 && s.width_mm === DEFAULT_CUTPATH.width_mm) {
+      const aspect = next.maskW / next.maskH;
+      const width = aspect >= 1 ? Math.min(265, 180 * aspect) : Math.min(180, 265 * aspect);
+      widthTouched.current = true;
+      setS((prev) => ({ ...prev, width_mm: Math.round(width) }));
+      return;
+    }
     // While Auto was measuring the image, the user may have set a border.
     // Re-trace with that choice before making any preview exportable.
     if (pendingEdit && s.target === "auto") {
@@ -192,9 +207,37 @@ export function CutPathPanel() {
     setBusy(false);
   });
 
-  // Create the worker only when a trace is actually requested. Keep it across
-  // edits and tool switches. A failed worker can be recreated on the next try.
-  useEffect(() => () => workerRef.current?.terminate(), []);
+  const stopWorker = () => {
+    window.clearTimeout(startupTimer.current);
+    workerRef.current?.terminate();
+    workerRef.current = null;
+  };
+  useEffect(() => stopWorker, []);
+
+  // An empty script is valid JavaScript. Wait for the worker to confirm it
+  // installed its handler, without imposing a time limit on tracing itself.
+  const startWorker = useEffectEvent(() => {
+    const url = new URL(workerUrl, document.baseURI);
+    if (lastSent.current) url.searchParams.set("retry", String(Date.now()));
+    const w = new Worker(url, { type: "module" });
+    const fail = (message?: string) => {
+      if (workerRef.current !== w) return;
+      stopWorker();
+      // A newer request may already be waiting for the debounce timer.
+      if (lastSent.current !== requestId.current) return;
+      setTraceError(message || "Couldn’t load the tracing tools. Check your connection and try again.");
+      setResult(null);
+      setBusy(false);
+    };
+    startupTimer.current = window.setTimeout(() => fail(), WORKER_STARTUP_MS);
+    w.onerror = (e) => fail(e.message);
+    w.onmessage = (e: MessageEvent<"ready" | CutPathResponse>) => {
+      if (workerRef.current !== w) return;
+      if (e.data === "ready") window.clearTimeout(startupTimer.current);
+      else acceptTrace(e.data);
+    };
+    return w;
+  });
 
   // Invalidate the previous trace before paint, including the debounce window.
   // Keep the old controls mounted so dragging a slider never loses focus.
@@ -214,27 +257,11 @@ export function CutPathPanel() {
         settings: s,
       };
       try {
-        const w = workerRef.current ?? new Worker(new URL("../workers/cutpath.worker.ts", import.meta.url), {
-          type: "module",
-        });
-        workerRef.current = w;
-        w.onmessage = (e: MessageEvent<CutPathResponse>) => {
-          if (workerRef.current === w) acceptTrace(e.data);
-        };
-        w.onerror = (e) => {
-          if (workerRef.current !== w) return;
-          w.terminate();
-          workerRef.current = null;
-          // A newer request may already be waiting for the debounce timer.
-          if (id !== requestId.current) return;
-          setTraceError(e.message || "Couldn’t load the tracing tools. Check your connection and try again.");
-          setResult(null);
-          setBusy(false);
-        };
+        const w = workerRef.current ??= startWorker();
+        lastSent.current = id;
         w.postMessage(req, [pixels]);
       } catch {
-        workerRef.current?.terminate();
-        workerRef.current = null;
+        stopWorker();
         setTraceError("Couldn’t start tracing. Check your connection and try again.");
         setResult(null);
         setBusy(false);
@@ -280,18 +307,6 @@ export function CutPathPanel() {
       if (request === openRequest.current) setOpening(false);
     }
   };
-
-  // A sheet of several stickers is not 48 mm wide. Until a width is typed, a
-  // sheet is sized to fill what Cricut will Print Then Cut on A4 — 183 mm by
-  // 270 mm, either way up — so the first preview is already at a usable scale.
-  useLayoutEffect(() => {
-    if (!loaded || !result || busy || widthTouched.current) return;
-    if (result.stats.stickers < 2 || s.width_mm !== DEFAULT_CUTPATH.width_mm) return;
-    const aspect = loaded.work.w / loaded.work.h;
-    const width = aspect >= 1 ? Math.min(265, 180 * aspect) : Math.min(180, 265 * aspect);
-    widthTouched.current = true;
-    setS((prev) => ({ ...prev, width_mm: Math.round(width) }));
-  }, [loaded, result, s.width_mm, busy]);
 
   const maskOf = useCallback(
     (bits: ArrayBuffer, w: number, h: number): Mask => ({

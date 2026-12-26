@@ -111,7 +111,7 @@ export const TOUR: TourStep[] = [
     id: "journal-output",
     mode: "journal",
     title: "One PDF, printed at 100%",
-    body: "Open Print sheets to choose shared cuts or a gap for scissors. The PDF starts with your layout plan. Print the photo pages at 100%, check the 100 mm rule, then follow Cut guide one strip at a time.",
+    body: "In Print sheets, choose the paper in your printer and how you’ll cut the photos. Only the A4 PDF starts with a layout plan. Print at 100%, check the 100 mm rule, then follow Cut guide one strip at a time.",
     anchor: ['[data-tour="journal-output"]'],
     prefer: "left",
   },

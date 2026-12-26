@@ -1,10 +1,13 @@
-import { useRef, useState } from "react";
-import type { JournalFormat, Placement, Slot, Spread, Template } from "../types";
+import { useEffect, useRef, useState } from "react";
+import type { FrameWidth, JournalFormat, Placement, Slot, Spread, Template } from "../types";
 import type { Source } from "../lib/raster";
 import { orientedSize, panBy, zoomBy } from "../lib/geometry";
 import type { CropContext } from "../lib/geometry";
 import { assessCrop, BAND_COLOR } from "../lib/quality";
 import { SlotCanvas } from "./SlotCanvas";
+import { DecorationGuides } from "./DecorationGuides";
+import { FrameHandles } from "./FrameHandles";
+import { frameCrop } from "../lib/frames";
 
 /**
  * One spread, rendered at `scale` px per mm. Slots are drop targets; a filled
@@ -24,6 +27,7 @@ export type SpreadViewProps = {
   onDropAsset: (slotId: string, assetId: string) => void;
   onSwap?: (fromPage: string, fromSlot: string, toSlot: string) => void;
   onCropChange: (slotId: string, crop: Placement["crop"]) => void;
+  onResize?: (size: FrameWidth) => void;
   interactive?: boolean;
 };
 
@@ -59,13 +63,18 @@ export function SpreadView(props: SpreadViewProps) {
   const { spread, template, format, scale, sources, interactive = true } = props;
   const [dragOver, setDragOver] = useState<string | null>(null);
   const drag = useRef<{ slotId: string; x: number; y: number } | null>(null);
+  const [preview, setPreview] = useState<FrameWidth | null>(null);
+  const resizing = props.onResize && template.slots.find((s) => s.id === props.selectedSlotId);
+  useEffect(() => { setPreview(null); }, [resizing?.id, spread.id]);
 
   return (
     <div
       className="spread"
       style={{ width: format.page_w_mm * scale, height: format.page_h_mm * scale }}
     >
-      {template.slots.map((slot) => {
+      <DecorationGuides guides={template.guides} scale={scale} miniature={!interactive} />
+      {template.slots.map((original) => {
+        const slot = original === resizing && preview ? { ...original, ...preview } : original;
         const placement = spread.placements.find((p) => p.slotId === slot.id);
         const source = placement ? sources.get(placement.assetId) : undefined;
         const shape = props.shapeOf(slot, placement);
@@ -199,7 +208,8 @@ export function SpreadView(props: SpreadViewProps) {
             {placement && source ? (
               <SlotCanvas
                 source={source}
-                crop={placement.crop}
+                crop={slot === original ? placement.crop :
+                  frameCrop(placement.crop, cropContext(placement, source, original), slot.w_mm / slot.h_mm)}
                 rotation={placement.rotation}
                 straighten_deg={placement.straighten_deg}
                 shape={shape}
@@ -230,6 +240,10 @@ export function SpreadView(props: SpreadViewProps) {
           </div>
         );
       })}
+      {resizing && props.onResize && (
+        <FrameHandles key={resizing.id} slot={resizing} spread={spread} format={format}
+          scale={scale} preview={preview} onPreview={setPreview} onCommit={props.onResize} />
+      )}
     </div>
   );
 }
