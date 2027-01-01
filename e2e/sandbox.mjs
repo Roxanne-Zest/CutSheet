@@ -140,7 +140,7 @@ export async function checkSandbox(browser, backup) {
     const sticker = await personalSticker(page);
     await click("Sheet sizer");
     await page.setInputFiles('input[type="file"]', sticker);
-    const pixels = page.getByLabel("Distance in pixels");
+    const pixels = page.getByLabel("Distance in pixels", { exact: true });
     const size = page.getByLabel("Real size of the measured feature, in millimetres");
     await pixels.fill("300");
     await size.fill("24");
