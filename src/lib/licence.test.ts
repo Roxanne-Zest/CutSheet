@@ -98,6 +98,22 @@ describe("opt-in Polar sandbox", () => {
     expect(await authoriseExport()).toBe(true);
   });
 
+  it("cancels a slow export check without opening a late prompt or holding up a retry", async () => {
+    const config = sandboxConfig()!;
+    network.mockResolvedValueOnce(created())
+      .mockImplementationOnce((_path, options) => new Promise((_resolve, reject) => {
+        options!.signal!.addEventListener("abort", () => reject(new Error("cancelled")));
+      }))
+      .mockResolvedValueOnce(granted());
+    await activate(config, key);
+    const job = new AbortController();
+    const check = authoriseExport(job.signal);
+    job.abort();
+    expect(await check).toBe(false);
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(await authoriseExport()).toBe(true);
+  });
+
   it("keeps activation on failed release, then clears it when confirmed", async () => {
     const config = sandboxConfig()!;
     network.mockResolvedValueOnce(created()).mockResolvedValueOnce(new Response(null, { status: 500 }))

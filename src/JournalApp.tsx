@@ -731,10 +731,12 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
     const job = new AbortController();
     exportJob.current = job;
     if (!sample && licencePreview()) {
-      const authorised = await authoriseExport();
+      setBusy({ done: 0, total: 1, label: "Checking your test licence" });
+      const authorised = await authoriseExport(job.signal);
       if (job.signal.aborted) return;
       if (!authorised) {
         exportJob.current = null;
+        setBusy(null);
         return;
       }
     }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { readFile } from "node:fs/promises";
 import { PDFDocument } from "pdf-lib";
+import { checkSandbox } from "./sandbox.mjs";
 
 export async function checkLaunch(browser, url) {
   const errors = [];
@@ -79,6 +80,8 @@ export async function checkLaunch(browser, url) {
     await click(copy, "Close");
     await copy.locator(".jb-leaf .slot canvas").first().waitFor();
     await click(copy, "Project options");
+    // Project options waits for IndexedDB before rendering the list.
+    await copy.getByRole("dialog", { name: "Your project" }).waitFor();
     assert.equal(await copy.locator(".saved-journal").count(), 1);
     assert.match(await copy.locator(".saved-journal").innerText(), /Keep this one/);
     await click(copy, "Done");
@@ -95,6 +98,7 @@ export async function checkLaunch(browser, url) {
     assert.deepEqual(errors, []);
     assert.deepEqual(remote, []);
     console.log("ok    preview checks personal exports, preserves work and returns to the free editor with no remote requests");
+    await checkSandbox(browser, backup);
   } finally {
     await original.close();
     await copy.close();

@@ -45,10 +45,11 @@ export function licenceMessage(error: unknown): string {
     "Couldn’t reach the test service. Check your connection and try again. You can manage existing activations in the portal.";
 }
 
-async function request(action: "activate" | "validate" | "deactivate", body: Record<string, string>) {
+async function request(action: "activate" | "validate" | "deactivate", body: Record<string, string>, signal?: AbortSignal) {
+  const timeout = AbortSignal.timeout(12000);
   const response = await fetch(`/api/polar-sandbox/${action}`, {
     method: "POST", credentials: "omit", cache: "no-store", redirect: "error",
-    referrerPolicy: "no-referrer", signal: AbortSignal.timeout(12000),
+    referrerPolicy: "no-referrer", signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     headers: { "Content-Type": "application/json", "Polar-Version": "2026-10" },
     body: JSON.stringify(body),
   });
@@ -109,13 +110,13 @@ export async function deactivate(config: Config) {
   }
 }
 
-export async function validate(config: Config) {
+export async function validate(config: Config, signal?: AbortSignal) {
   const stored = savedActivation(config);
   if (!stored) return false;
   const result = await request("validate", {
     key: stored.key, organization_id: config.organization,
     benefit_id: config.benefit, activation_id: stored.id,
-  });
+  }, signal);
   if (!matches(config, result) || result.activation?.id !== stored.id ||
       stored.id !== savedActivation(config)?.id) {
     throw new LicenceError("This activation is no longer valid for this browser. Check the portal.");
@@ -132,16 +133,17 @@ export function openLicence() {
 }
 
 let checking = false;
-export async function authoriseExport(): Promise<boolean> {
+export async function authoriseExport(signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted) return false;
   if (!licencePreview()) return true;
   if (checking) return false;
   checking = true;
   try {
     const config = sandboxConfig();
-    if (config && await validate(config)) return licencePreview();
-    openLicence();
+    if (config && await validate(config, signal)) return !signal?.aborted && licencePreview();
+    if (!signal?.aborted && licencePreview()) openLicence();
   } catch (error) {
-    show(licenceMessage(error));
+    if (!signal?.aborted && licencePreview()) show(licenceMessage(error));
   } finally {
     checking = false;
   }

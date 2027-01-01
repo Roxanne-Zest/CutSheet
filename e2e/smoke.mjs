@@ -73,6 +73,7 @@ const run = async () => {
   // The environment ships a Chromium build that may not match this Playwright
   // version's expectation, so use the one already on disk.
   const browser = await launch();
+  await checkLaunch(browser, URL_);
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
 
   const errors = [];
@@ -350,7 +351,6 @@ if (rulersFound === expectedSheets && expectedSheets > 0) {
   await checkPaper(browser, URL_);
   await checkArrangementEdits(browser, URL_);
   await checkBleed(browser, URL_);
-  await checkLaunch(browser, URL_);
   await browser.close();
 };
 
