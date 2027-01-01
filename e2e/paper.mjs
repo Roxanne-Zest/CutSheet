@@ -39,6 +39,10 @@ export async function checkPaper(browser, url) {
       assert.ok(Math.abs(box.width / box.height - width / height) < 0.001);
       const count = Number((await page.locator(".sheet-pager strong").innerText()).match(/of (\d+)/)[1]);
       assert.equal(count, id === "6x4" ? 2 : 1);
+      if (id === "6x4") {
+        await click("Next sheet");
+        assert.equal(await page.locator(".sheet-pager strong").innerText(), "Sheet 2 of 2");
+      }
       // A new paper size must invalidate the previous cut guide, even with the same sheet count.
       await click(id === "6x4" ? "Generate 6 × 4 in PDF" : "Cut guide");
       const report = await review.innerText();
@@ -59,6 +63,11 @@ export async function checkPaper(browser, url) {
         assert.ok(Math.abs(p.getHeight() * 25.4 / 72 - height) < 1e-6);
       }
       assert.deepEqual(doc.getPages().flatMap((p) => photoSizes(doc, p)), [[61.5, 92.5], [61.5, 92.5]]);
+      if (id === "6x4") {
+        assert.equal(await page.locator(".sheet-pager strong").innerText(), "Sheet 1 of 2");
+        // The download receipt starts at step one even after rechecking sheet two.
+        await click("Next sheet");
+      }
       await click("Show cut guide");
       assert.match(await page.locator(".print-position").innerText(), new RegExp(`Sheet 1 of ${count} · Step 1`));
       if (id === "6x4") {

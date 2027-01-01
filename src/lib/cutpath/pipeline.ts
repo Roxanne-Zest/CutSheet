@@ -1,5 +1,5 @@
 import type { CutPathResult, CutPathSettings, CutTarget, Mask, Poly } from "./types";
-import { buildMask, fingerprint, flattenOnWhite, hasCleanAlpha, hasUsefulAlpha, medianFilter3, suggestArtworkTolerance, suggestStickerTolerance } from "./mask";
+import { buildMask, cacheByPixels, flattenOnWhite, hasCleanAlpha, hasUsefulAlpha, medianFilter3, suggestArtworkTolerance, suggestStickerTolerance } from "./mask";
 import type { Rgba } from "./mask";
 import { cleanMask, dropPaleDebris } from "./clean";
 import { boundsOf, ringArea, scalePolys, traceSmooth } from "./trace";
@@ -76,10 +76,10 @@ export const widthWarnings = (polys: Poly[], width_mm: number, gap_mm: number): 
 /** Pieces this fraction of the painted border apart are one sticker. */
 const GROUP_REACH = 0.92;
 
-const stageCache = new Map<
+const stagesFor = cacheByPixels(() => new Map<
   string,
   { mask: Mask; px: Poly[]; source: "alpha" | "background" | "ink"; lost?: number; warnings: string[] }
->();
+>());
 
 type Stage = {
   mask: Mask;
@@ -102,6 +102,8 @@ const empty = (
   mask,
   stats: {
     stickers: 0,
+    detectedStickers: 0,
+    missingStickers: 0,
     target,
     border_mm: s.border_mm,
     backgroundTolerance: s.backgroundTolerance,
@@ -177,11 +179,11 @@ export const runCutPath = (img: Rgba, s: CutPathSettings): CutPathResult => {
 
   // 1 to 4 — mask, clean, trace sub-pixel, thin. Run once per question asked
   // of the image: where is the whole sticker, and where is the artwork in it.
-  const id = fingerprint(img);
+  const stageCache = stagesFor(img);
   const stage = (target: CutTarget, backgroundTolerance: number): Stage => {
     // Kept in pixels and cached: border, blade, curve and width changes all
     // leave the mask alone, and it is most of the work.
-    const key = [id, target, backgroundTolerance, s.route, s.inkThreshold, s.edgeSensitivity, s.edgeThreshold, s.smoothing, s.keepHoles].join("|");
+    const key = [target, backgroundTolerance, s.route, s.inkThreshold, s.edgeSensitivity, s.edgeThreshold, s.smoothing, s.keepHoles].join("|");
     let hit = stageCache.get(key);
     if (!hit) {
       const masked = buildMask(img, { ...s, target, backgroundTolerance });
@@ -305,7 +307,7 @@ export const runCutPath = (img: Rgba, s: CutPathSettings): CutPathResult => {
   });
   if (sheet.polys.length === 0) {
     warnings.push(
-      "Nothing survived the border. A negative border larger than the artwork leaves no path to cut.",
+      "The border and blade settings leave no path to cut at this size.",
     );
   }
   if (sheet.narrowed > 0) {
@@ -329,6 +331,8 @@ export const runCutPath = (img: Rgba, s: CutPathSettings): CutPathResult => {
     mask: used.mask,
     stats: {
       stickers: polys.length,
+      detectedStickers: sheet.detected,
+      missingStickers: sheet.detected - sheet.stickers,
       target,
       border_mm,
       backgroundTolerance,

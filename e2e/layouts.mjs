@@ -93,6 +93,30 @@ export async function checkLayouts(browser, url) {
       sum + sheet.node.Resources().lookup(PDFName.of("XObject")).keys().length, 0);
     assert.equal(images, 12, "decoration guides must never become photo prints");
     console.log("ok    page selection, Undo and Cancel preserve all 12 prints through PDF export");
+
+    await click("Arrange");
+    await click("Select page 2");
+    await click("Add spread");
+    const slots = second.locator(".slot");
+    await slots.first().click();
+    await click("Done");
+    await change("3 above hero");
+    assert.equal(await pages.count(), 4, "editing the selected page must leave Add spread");
+
+    // Move the one photo that would survive the change into an empty slot.
+    await slots.last().click();
+    await click("Clear slot");
+    await click("Full page · 80%");
+    assert.match(await confirm.innerText(), /2 photos would be removed/);
+    await slots.first().click();
+    await click("Swap");
+    await slots.last().click();
+    assert.equal(await confirm.count(), 0, "a previous confirmation cannot apply to the new arrangement");
+    await click("Full page · 80%");
+    assert.match(await confirm.innerText(), /3 photos would be removed/);
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    assert.equal(await second.locator(".slot canvas").count(), 3);
+    console.log("ok    editing the current page exits Add spread and invalidates stale removal warnings");
   } finally {
     await page.close();
   }

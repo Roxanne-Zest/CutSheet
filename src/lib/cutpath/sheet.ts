@@ -215,6 +215,9 @@ export const territories = (
 export type SheetBorder = {
   /** One entry per finished cut shape. */
   polys: Poly[];
+  /** Groups left after removing debris, before border and blade adjustments. */
+  detected: number;
+  /** Groups with at least one surviving path, even if an inset split one in two. */
   stickers: number;
   /** Stickers whose border was narrowed to stay clear of a neighbour. */
   narrowed: number;
@@ -274,7 +277,7 @@ export const buildSheetBorder = (
     polys.push(...cut);
   });
 
-  return { polys, stickers, narrowed };
+  return { polys, detected: groups.length, stickers, narrowed };
 };
 
 const ringAreaOf = (ring: Poly["outer"]): number => {

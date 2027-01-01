@@ -10,6 +10,7 @@
  */
 import { checkFit } from "./fit.mjs";
 import { checkTraceRecovery } from "./traceRecovery.mjs";
+import { checkCutSheets } from "./cutpathSheets.mjs";
 import { dismissTour, launch } from "./browser.mjs";
 import { PDFDocument } from "pdf-lib";
 import { mkdirSync } from "node:fs";
@@ -748,6 +749,7 @@ const run = async () => {
   await checkFit(browser, URL_);
   if (await page.locator('script[type="module"][src^="/assets/"]').count()) {
     await checkTraceRecovery(browser, URL_);
+    await checkCutSheets(browser, URL_);
   }
   await browser.close();
   console.log(failures === 0 ? "\nall cut-path checks passed" : `\n${failures} check(s) failed`);

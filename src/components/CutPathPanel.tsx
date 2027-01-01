@@ -185,11 +185,11 @@ export function CutPathPanel() {
   const acceptTrace = useEffectEvent((next: CutPathResponse) => {
     if (next.id !== requestId.current) return;
     setTraceError(null);
-    // Size a sheet before applying any queued edits. An inset at the initial
-    // 48 mm can erase smaller stickers, making a sheet look like one sticker.
+    // Count grouped stickers before an inset or the blade radius can erase
+    // small stickers at the initial 48 mm, including in manual border modes.
     // Measure again at sheet size so Auto makes the same choices as it would
     // if the user had waited for the preview before editing.
-    if (!widthTouched.current && next.stats.stickers >= 2 && s.width_mm === DEFAULT_CUTPATH.width_mm) {
+    if (!widthTouched.current && next.stats.detectedStickers >= 2 && s.width_mm === DEFAULT_CUTPATH.width_mm) {
       const aspect = next.maskW / next.maskH;
       const width = aspect >= 1 ? Math.min(265, 180 * aspect) : Math.min(180, 265 * aspect);
       widthTouched.current = true;
@@ -590,7 +590,8 @@ export function CutPathPanel() {
     if (p.target) setPendingEdit(null);
     setS((prev) => ({ ...prev, ...p }));
   };
-  const ready = !invalidWidth && !busy && !opening && !exporting && !!result?.polys.length;
+  const missing = result?.stats.missingStickers ?? 0;
+  const ready = !invalidWidth && !busy && !opening && !exporting && !missing && !!result?.polys.length;
   const exportCurrent = async (generate: () => void | Promise<void>) => {
     if (!ready) return;
     setError(null);
@@ -1033,7 +1034,13 @@ export function CutPathPanel() {
             <section data-tour="cutpath-export">
               <h2>Export</h2>
               {error && <p className="hint warn" role="alert">{error}</p>}
-              {!ready && !traceError && <p className="hint" role="status">
+              {missing > 0 && !invalidWidth && !opening && !busy ? (
+                <p className="hint warn" role="alert">
+                  {result?.stats.detectedStickers === 1 ? "This sticker would have no cut line." :
+                    `${missing} of ${result?.stats.detectedStickers} stickers would have no cut line.`}{" "}
+                  Check the whole image width or increase the border before exporting.
+                </p>
+              ) : !ready && !traceError && <p className="hint" role="status">
                 {invalidWidth ? "Correct the image width to export." : exporting ? "Preparing files…" : opening || busy
                   ? "Exports will be available when the preview is ready."
                   : "Adjust the trace until a cut path is visible."}

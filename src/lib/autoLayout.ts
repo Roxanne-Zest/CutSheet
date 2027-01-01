@@ -1,5 +1,7 @@
-import type { Placement, PrintItem, Slot, Template } from "../types";
-import { fillCrop, orientedSize, setZoom, zoomOf } from "./geometry";
+import type { Placement, PrintItem, Slot, Spread, Template } from "../types";
+import { fillCrop, orientedSize } from "./geometry";
+import { refitCrop } from "./frames";
+import { spreadTemplate } from "./printItems";
 import { dedupe, DEFAULT_DEDUPE } from "./dedupe";
 import { assessCrop, bandFor } from "./quality";
 import { MM_PER_INCH } from "./units";
@@ -229,6 +231,15 @@ export const readingOrder = (slots: Slot[]): Slot[] => {
   return rows.flatMap((r) => [...r].sort((a, b) => a.x_mm - b.x_mm));
 };
 
+/** A bottom hero can be S1 for layout changes while coming last on the page.
+ * Read the original placements to keep individual edits and shape overrides. */
+export const placementsInReadingOrder = (spreads: Spread[]): Placement[] =>
+  spreads.flatMap((spread) => {
+    const slots = spreadTemplate(spread)?.slots ?? [];
+    return readingOrder(slots).flatMap((slot) =>
+      spread.placements.filter((p) => p.slotId === slot.id));
+  });
+
 /**
  * How much of a photo a slot throws away, as a pure number.
  *
@@ -250,12 +261,7 @@ export const aspectMismatch = (slot: Slot, photo: TripPhoto): number => {
 const fitPhoto = (slot: Slot, photo: TripPhoto) => {
   const { w: iw, h: ih } = orientedSize(photo.w_px, photo.h_px, photo.rotation ?? 0);
   const ctx = { iw, ih, aspect: slot.w_mm / slot.h_mm, straighten_deg: photo.straighten_deg ?? 0 };
-  const { crop } = photo;
-  if (!crop) return { ctx, crop: fillCrop(ctx) };
-  const aspect = (crop.w * iw) / (crop.h * ih);
-  if (Math.abs(ctx.aspect - aspect) < 1e-9) return { ctx, crop };
-  const zoom = zoomOf(crop, { ...ctx, aspect });
-  return { ctx, crop: setZoom(crop, ctx, zoom) };
+  return { ctx, crop: photo.crop ? refitCrop(photo.crop, ctx) : fillCrop(ctx) };
 };
 
 /** Use the same crop and rotation in the layout score and the printed result. */
