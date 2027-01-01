@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { modules } from "../lib/deferred";
 import { MeasureCanvas } from "./MeasureCanvas";
 import { StickerSamples } from "./StickerSamples";
+import { authoriseExport, licencePreview } from "../lib/licence";
 import type { Line } from "./MeasureCanvas";
 import { loadSheet, measurementFromDeclared } from "../lib/sheetSource";
 import type { LoadedSheet } from "../lib/sheetSource";
@@ -39,6 +40,7 @@ const download = (bytes: Uint8Array, name: string) => {
 
 export function SheetSizerPanel() {
   const [sheet, setSheet] = useState<LoadedSheet | null>(null);
+  const [sampleSheet, setSampleSheet] = useState(false);
   const [line, setLine] = useState<Line | null>(null);
   const [pixelDraft, setPixelDraft] = useState<string | null>(null);
   const [target, setTarget] = useState("12");
@@ -65,6 +67,7 @@ export function SheetSizerPanel() {
       const loaded = await loadSheet(await source);
       if (request !== openRequest.current) return;
       setSheet(loaded);
+      setSampleSheet(sample);
       setLine(sample ? { a: { x: 50, y: 200 }, b: { x: 350, y: 200 } } : null);
       setPixelDraft(null);
       setEmbeddedDpi("");
@@ -155,6 +158,7 @@ export function SheetSizerPanel() {
     setBusy("exporting");
     setError(null);
     try {
+      if (!sampleSheet && licencePreview() && !(await authoriseExport())) return;
       const { generateSizerPdf } = await modules.sizerPdf().catch(() => {
         throw new Error("Could not load the PDF tools. Check your connection and try again.");
       });

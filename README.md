@@ -26,6 +26,25 @@ Generate → Print PDF          Print at 100% → punch
 Print at 100% → guillotine
 ```
 
+### Backing up a journal
+
+Open the journal name (**Project options**) and choose **Back up journal**.
+Keep the downloaded `.littlerule` file private. It contains the page layout,
+print settings, original photos used on the pages and the latest **Just added**
+batch. Other unused photos in the shared tray stay in this browser.
+
+Choose **Restore backup** in the destination browser, select the file and
+choose **Restore as a copy**. Check the pages and generate a fresh PDF for
+the cut guide. Keep the original browser data until you have checked the copy.
+Moving to a new web address also needs this step. There is no cloud sync.
+
+### Launch preview
+
+Open `/welcome` for the interactive sample and planned price. The studio at
+`/` remains free. Use `/?licence=preview` to rehearse the export prompt.
+See [Polar sandbox setup and checks](docs/polar-sandbox.md) before testing
+any purchase. No live checkout is configured by this change.
+
 ### Using the journal
 
 1. **Arrange** your photos by date, file name, current order or reverse order.

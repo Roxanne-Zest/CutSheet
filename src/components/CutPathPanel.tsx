@@ -8,6 +8,7 @@ import { MM_PER_INCH } from "../lib/units";
 import type { CutPathRequest, CutPathResponse } from "../workers/cutpath.worker";
 import workerUrl from "../workers/cutpath.worker?worker&url";
 import { StickerSamples } from "./StickerSamples";
+import { authoriseExport, licencePreview } from "../lib/licence";
 
 /**
  * Cut Path Builder.
@@ -597,6 +598,7 @@ export function CutPathPanel() {
     setError(null);
     setExporting(true);
     try {
+      if (!loaded?.sample && licencePreview() && !(await authoriseExport())) return;
       await generate();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn’t create the export. Please try again.");

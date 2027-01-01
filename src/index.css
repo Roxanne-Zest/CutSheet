@@ -111,6 +111,14 @@ label { display: block; }
   letter-spacing: -1.35px;
 }
 .topbar h1 img { width: 47px; transform: rotate(-10deg); }
+.topbar h1 a { color: inherit; text-decoration: none; display: flex; align-items: center; gap: inherit; }
+.topbar .preview-key { color: var(--accent); }
+@media (max-width: 1310px) {
+  .topbar:has(.preview-key) > .ghost span { display: none; }
+}
+@media (max-width: 980px) {
+  .topbar:has(.preview-key) h1 span { display: none; }
+}
 .topbar h1 em { color: var(--accent); }
 .topbar .spacer { flex: 1; }
 .topbar > .ghost, .topbar .modes button {

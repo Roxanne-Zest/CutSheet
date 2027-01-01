@@ -134,6 +134,24 @@ export const saveAsset = async (asset: Asset): Promise<void> => {
   await (await db()).add("assets", asset);
 };
 
+/** Restoring is insert-only. A key collision or full disk must undo the entire import. */
+export async function insertJournalCopy(project: Project, photos: Asset[]): Promise<Project> {
+  const tx = (await db()).transaction(["projects", "assets"], "readwrite");
+  try {
+    const assets = tx.objectStore("assets");
+    let order = (await assets.getAll()).reduce((n, a) => Math.max(n, a.trayOrder ?? 0), 0);
+    for (const photo of photos) await assets.add({ ...photo, trayOrder: ++order });
+    const copy = { ...project, updatedAt: Date.now() };
+    await tx.objectStore("projects").add(copy);
+    await tx.done;
+    return copy;
+  } catch (error) {
+    try { tx.abort(); } catch { /* A failed request already aborted it. */ }
+    await tx.done.catch(() => {});
+    throw error;
+  }
+}
+
 // Read the pages and tray from a single snapshot. A project selected from the
 // menu may have been edited since that menu opened, including in another tab.
 export async function loadWorkspace(id?: string) {

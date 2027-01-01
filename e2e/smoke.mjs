@@ -14,6 +14,7 @@ import { checkFrames } from "./frames.mjs";
 import { checkPaper } from "./paper.mjs";
 import { checkArrangementEdits } from "./photoPlacement.mjs";
 import { checkBleed } from "./printBleed.mjs";
+import { checkLaunch } from "./launch.mjs";
 import { PDFDocument } from "pdf-lib";
 import { inflateSync } from "node:zlib";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -349,6 +350,7 @@ if (rulersFound === expectedSheets && expectedSheets > 0) {
   await checkPaper(browser, URL_);
   await checkArrangementEdits(browser, URL_);
   await checkBleed(browser, URL_);
+  await checkLaunch(browser, URL_);
   await browser.close();
 };
 

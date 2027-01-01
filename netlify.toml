@@ -9,7 +9,22 @@
 
 # No functions directory: v1 is entirely client-side. Photos and projects live
 # in the browser's IndexedDB and the PDF is built in the browser with pdf-lib,
-# so nothing is uploaded anywhere. Add [functions] here if that ever changes.
+# so photos and exports stay local. Only the opt-in licensing preview
+# uses these fixed sandbox endpoints. No Polar access token is required.
+[[redirects]]
+  from = "/api/polar-sandbox/activate"
+  to = "https://sandbox-api.polar.sh/v1/customer-portal/license-keys/activate"
+  status = 200
+
+[[redirects]]
+  from = "/api/polar-sandbox/validate"
+  to = "https://sandbox-api.polar.sh/v1/customer-portal/license-keys/validate"
+  status = 200
+
+[[redirects]]
+  from = "/api/polar-sandbox/deactivate"
+  to = "https://sandbox-api.polar.sh/v1/customer-portal/license-keys/deactivate"
+  status = 200
 
 # New module URLs on retry, including relative imports of shared dependencies.
 # Serve the same fingerprinted files without a redirect or a page reload.

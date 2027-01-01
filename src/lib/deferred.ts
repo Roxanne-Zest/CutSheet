@@ -77,6 +77,8 @@ function deferred<T extends object>(
 // Declare imports in the app shell. Even when a panel came from a retry,
 // its other tools still use normal, independently recoverable imports.
 export const modules = {
+  welcome: deferred("LaunchPage", () => import("../components/LaunchPage"), "LaunchPage"),
+  backup: deferred("journalBackup", () => import("./journalBackup"), "createJournalBackup", "restoreJournalBackup"),
   card: deferred("ReferenceCardPanel", () => import("../components/ReferenceCardPanel"), "ReferenceCardPanel"),
   sizer: deferred("SheetSizerPanel", () => import("../components/SheetSizerPanel"), "SheetSizerPanel"),
   cutpath: deferred("CutPathPanel", () => import("../components/CutPathPanel"), "CutPathPanel"),
