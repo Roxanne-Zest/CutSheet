@@ -9,5 +9,8 @@
  */
 export const APP_NAME = "Snip & Place";
 
+// Polar retains the original browser label for activations made before the rename.
+export const LEGACY_ACTIVATION_PREFIX = "Little Rule · ";
+
 /** The name as a file name or package name. */
 export const APP_SLUG = APP_NAME.toLowerCase().replace(/[^a-z0-9]+/g, "-");

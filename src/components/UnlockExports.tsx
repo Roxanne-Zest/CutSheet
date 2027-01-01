@@ -1,31 +1,31 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  activate, deactivate, licenceMessage, licencePreview, LICENCE_EVENT,
-  sandboxConfig, savedActivation, validate,
+  activate, deactivate, licencePrompt, licencePreview, LICENCE_EVENT,
+  sandboxConfig, savedActivation, validate, type LicencePrompt,
 } from "../lib/licence";
 import { APP_NAME } from "../lib/app";
 import "./unlockExports.css";
 
 export function UnlockExports({ onExit }: { onExit?: () => void }) {
-  const [message, setMessage] = useState<string | null>(() => licencePreview() ? "" : null);
+  const [prompt, setPrompt] = useState<LicencePrompt | null>(() => licencePreview() ? { message: "" } : null);
   useEffect(() => {
-    const open = (event: Event) => setMessage((event as CustomEvent<string>).detail);
+    const open = (event: Event) => setPrompt((event as CustomEvent<LicencePrompt>).detail);
     window.addEventListener(LICENCE_EVENT, open);
     return () => window.removeEventListener(LICENCE_EVENT, open);
   }, []);
-  if (message === null) return null;
+  if (!prompt) return null;
   function exit() {
     const url = new URL(location.href);
     url.searchParams.delete("licence");
     history.replaceState(history.state, "", url);
-    setMessage(null);
+    setPrompt(null);
     onExit?.();
   }
-  return <LicenceDialog initialError={message} close={() => setMessage(null)} exit={exit} />;
+  return <LicenceDialog initialError={prompt} close={() => setPrompt(null)} exit={exit} />;
 }
 
 function LicenceDialog({ initialError, close, exit }: {
-  initialError: string; close: () => void; exit: () => void;
+  initialError: LicencePrompt; close: () => void; exit: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -43,20 +43,20 @@ function LicenceDialog({ initialError, close, exit }: {
   async function act(action: "activate" | "validate" | "deactivate") {
     if (!config || busy) return;
     setBusy(true);
-    setError("");
+    setError({ message: "" });
     setNotice("");
     try {
       if (action === "activate") await activate(config, input.current?.value ?? "");
       if (action === "deactivate") {
-        await deactivate(config);
+        await deactivate(config, saved?.id);
         setNotice("Browser released. Your photos and projects are unchanged.");
       } else if (await validate(config)) {
         setNotice("Test key verified. Close this window and choose your export again.");
       } else {
-        setError("No key saved. Please activate this browser.");
+        setError({ message: "No key saved. Please activate this browser." });
       }
     } catch (e) {
-      setError(licenceMessage(e));
+      setError(licencePrompt(e));
     } finally {
       setBusy(false);
     }
@@ -78,12 +78,18 @@ function LicenceDialog({ initialError, close, exit }: {
           No payment will be taken. Return to the free preview to export your work.</p>
       ) : (
         <>
-          <p className="unlock-note">Polar sandbox only. Use test cards and keys. No real payment will be taken.</p>
+          <p className="unlock-note">Polar sandbox only. Polar is the reseller for this test checkout.
+            Use test cards and keys. No real payment will be taken.</p>
           {saved ? (
-            <div className="unlock-actions">
-              <button className="primary" onClick={() => act("validate")} disabled={busy}>Check test key</button>
-              <button onClick={() => act("deactivate")} disabled={busy}>Release this browser</button>
-            </div>
+            <>
+              <p>{saved.label
+                ? <>Polar lists this browser as <strong>{saved.label}</strong>.</>
+                : "This earlier activation has no saved browser label. Choose Check test key to look it up."}</p>
+              <div className="unlock-actions">
+                <button className="primary" onClick={() => act("validate")} disabled={busy}>Check test key</button>
+                <button onClick={() => act("deactivate")} disabled={busy}>Release this browser</button>
+              </div>
+            </>
           ) : (
             <>
               <a className="unlock-buy" href={config.checkout} target="_blank" rel="noopener noreferrer">Open test checkout ↗</a>
@@ -99,16 +105,22 @@ function LicenceDialog({ initialError, close, exit }: {
               </form>
             </>
           )}
+          <p>To recover your key, sign in to the Polar portal with the same email address you used at checkout.</p>
           <p><a href={config.portal} target="_blank" rel="noopener noreferrer">Find your key or manage browsers ↗</a></p>
           {busy && <p role="status">Checking with Polar…</p>}
           {notice && <p role="status">{notice}</p>}
-          {error && <p role="alert">{error}</p>}
-          {error && saved && <button disabled={busy} onClick={() => {
+          {error.message && <p role="alert">{error.message}
+            {saved && !error.invalidActivationId && " Your key is still saved. Choose Check test key to retry."}</p>}
+          {saved && saved.id === error.invalidActivationId && <button disabled={busy} onClick={() => {
             try {
-              if (saved.id === savedActivation(config)?.id) localStorage.removeItem(config.storage);
+              if (saved.id !== savedActivation(config)?.id) {
+                setError({ message: "The activation changed in another tab." });
+                return;
+              }
+              localStorage.removeItem(config.storage);
               setNotice("Saved key removed here. Use the portal to release any active slot.");
-              setError("");
-            } catch { setError("The browser blocked changes to site storage."); }
+              setError({ message: "" });
+            } catch { setError({ ...error, message: "The browser blocked changes to site storage." }); }
           }}>Forget local key only</button>}
         </>
       )}

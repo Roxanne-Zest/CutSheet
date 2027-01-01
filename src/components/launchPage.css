@@ -146,6 +146,13 @@
 .lr-price { border-left: 1px solid var(--line); padding-left: 10%; }
 .lr-price h2 span { display: inline-block; font: 700 15px/1.5 DM, sans-serif; letter-spacing: normal; }
 .lr-price small, .lr-price button { margin-top: 1em; }
+.lr-help { padding-block: 48px 12px; }
+.lr-help h2 { margin-bottom: 24px; }
+.lr-help details { border-top: 1px solid var(--line); }
+.lr-help details:last-child { border-bottom: 1px solid var(--line); }
+.lr-help summary { font-weight: 700; line-height: 1.5; padding-block: 18px; cursor: pointer; }
+.lr-help summary::marker { color: var(--accent); }
+.lr-welcome .lr-help p { margin: 0 0 18px; max-width: 68ch; }
 .lr-welcome footer { padding-block: 24px; font-size: 14px; color: var(--muted); }
 @media (max-width: 960px) {
   .lr-links > button { flex: 1 0 auto; }

@@ -30,6 +30,8 @@ export async function checkLaunch(browser, url) {
     await original.goto(new URL("/welcome", url).href);
     assert.equal(await original.title(), brand);
     await original.getByText("2 A4 sheets · 0 photos turned").waitFor();
+    await original.getByText("How do I move a journal to another browser?").click();
+    await original.getByText("Back up journal", { exact: true }).waitFor();
     for (const width of [320, 390, 768, 1440]) {
       await original.setViewportSize({ width, height: 900 });
       assert.ok(await original.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "welcome width " + width);

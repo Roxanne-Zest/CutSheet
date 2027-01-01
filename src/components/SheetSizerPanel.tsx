@@ -263,7 +263,7 @@ export function SheetSizerPanel() {
               >
                 Open a different sheet
               </button>
-              <StickerSamples sheet sheetLabel="Restore sample" onTry={open} />
+              {sampleSheet && <StickerSamples sheet sheetLabel="Restore sample" onTry={open} />}
             </>
           ) : (
             <>

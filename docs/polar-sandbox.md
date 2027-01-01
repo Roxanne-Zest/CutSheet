@@ -4,7 +4,7 @@ This is the Snip & Place checkout preview for Roxwell Consulting Ltd. It does no
 
 ## Existing Polar test build
 
-[PR 28’s payment preview](https://deploy-preview-28--cutsheettn.netlify.app/?licence=preview) is wired to the private **Little Rule Personal Licence** in the **littlerule** sandbox. The four public values in `netlify.toml` apply only to Netlify deploy previews with review ID 28. Ordinary builds are unchanged. Remove that review-specific block before promoting the work. Leave the hosted success page enabled so the customer can retrieve their key. Cancelling checkout returns to the welcome page in the checkout tab, leaving the editor open in its original tab.
+Open `/?licence=preview` on the Netlify deploy preview for `codex/snip-and-place-combined-preview`. This review uses the private **Little Rule Personal Licence** in the **littlerule** sandbox. The checkout retains the original product name. Ordinary builds stay free. The hosted success page lets the customer retrieve the key. Cancelling returns to the welcome page in the checkout tab, leaving the editor open in its original tab. Test recovery while the benefit is still granted. Follow the [release checklist](release-checklist.md) before preparing a production build.
 
 ## Setup
 
@@ -21,7 +21,7 @@ This is the Snip & Place checkout preview for Roxwell Consulting Ltd. It does no
 
 These values become public browser code. Never put an organisation access token, webhook secret or a buyer’s key in the build. The [public licence requests](https://polar.sh/docs/features/benefits/validate-license-keys) pass through three fixed Netlify rewrites to Polar’s sandbox. Test on a Netlify deploy preview. Vite on its own does not implement those rewrites.
 
-The browser stores only the sandbox key and activation ID for that benefit in local storage. The licence service receives that key, public identifiers and a random browser label. It receives no project or photo data. Activations are per browser profile and site address. Use the same preview address throughout testing.
+The browser stores the sandbox key, activation ID and random browser label for that benefit in local storage. The licence service receives that key, public identifiers and the label. It receives no project or photo data. Activations are per browser profile and site address. Use the same preview address throughout testing.
 
 ## Verify before any commercial release
 
