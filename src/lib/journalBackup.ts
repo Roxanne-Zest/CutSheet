@@ -4,8 +4,9 @@ import { insertJournalCopy } from "./db";
 import { uid } from "./id";
 import { JOURNAL_PAPERS } from "./journalPaper";
 
-// .littlerule v1: magic, version, big-endian manifest byte count, SHA-256 of
-// the UTF-8 manifest, manifest, then the original files in manifest order.
+// Both .snipplace and .littlerule use the same v1 format. The header stores
+// the magic, version, big-endian manifest byte count and SHA-256 of the UTF-8
+// manifest. The manifest and original files follow in manifest order.
 // Checksums catch file damage. Treat even a matching manifest as untrusted.
 const magic = "LR-JOURNAL";
 const headerSize = magic.length + 1 + 4 + 32;
@@ -191,7 +192,7 @@ async function unpack(file: Blob) {
 
 export async function restoreJournalBackup(file: Blob): Promise<Project> {
   const { project, assets } = await unpack(file).catch(() => {
-    throw new Error("Couldn’t read this .littlerule backup. Check the file is complete and was made with a supported version of the app.");
+    throw new Error("Couldn’t read this journal backup. Check the file is complete and was made with a supported version of the app.");
   });
   try {
     return await insertJournalCopy(project, assets);

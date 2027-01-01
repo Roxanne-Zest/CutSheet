@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { PDFDocument, degrees, rgb } from "pdf-lib";
-import { dismissTour } from "./browser.mjs";
+import { dismissTour, openTools } from "./browser.mjs";
 
 // The clip rectangle can be correct while the embedded PDF is still sideways.
 // Render the downloaded file and look for the marks at both ends of the sheet.
@@ -18,6 +18,7 @@ export async function checkLandscape(browser, url) {
     await page.goto(url);
     await dismissTour(page);
     await page.reload({ waitUntil: "networkidle" });
+    await openTools(page);
     await page.getByRole("button", { name: "Sheet sizer" }).click();
     const source = await PDFDocument.create();
     const mm = 72 / 25.4;

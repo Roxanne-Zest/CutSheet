@@ -21,8 +21,10 @@ type Props = {
   onSwap: (from: SlotRef, to: SlotRef) => void;
   onCrop: (target: SlotRef, crop: Crop) => void;
   onResize?: (size: FrameWidth) => void;
+  cornerHandles?: boolean;
   onPage: (id: string) => void;
   onMove: (id: string, index: number) => void;
+  swapping: boolean;
   overview: boolean;
   onOverview: (open: boolean) => void;
   sample: boolean;
@@ -37,7 +39,7 @@ function Postcard({ last }: { last: boolean }) {
       <div className="jb-script">
         {last ? "After dark" : "Amalfi Coast"}
         <svg viewBox="0 0 200 24" fill="none">
-          <path d="M12 14Q78 4 185 10Q138 11 40 19" stroke="#f46c4b" strokeWidth="3.5" strokeLinejoin="round" />
+          <path d="M12 14Q78 4 185 10Q138 11 40 19" stroke="var(--rust)" strokeWidth="3.5" strokeLinejoin="round" />
         </svg>
       </div>
       <div className="jb-date">{last ? "Positano, Italy" : "12 – 15 June"}</div>
@@ -67,6 +69,7 @@ export function JournalBook(props: Props) {
   const canvas = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
+  const [paired, setPaired] = useState(false);
   const [moving, setMoving] = useState<string | null>(null);
 
   // Fit the paper to the available space, including when the inspector opens.
@@ -95,11 +98,14 @@ export function JournalBook(props: Props) {
 
   const { page_w_mm: w, page_h_mm: h } = format;
   const narrow = size.width < 540;
-  const focusFrame = narrow && props.onResize && !overview;
-  const bookScale = focusFrame ? Math.max(0.4, Math.min((size.width - 48) / w, (size.height - 48) / h)) : Math.max(0.4, Math.min(
-    (size.width - (narrow ? 36 : 174)) / (2 * w),
-    (size.height - (narrow ? 108 : 72)) / h,
-    410 / w,
+  const focusFrame = narrow && props.onResize && !props.cornerHandles && !overview;
+  // Keep both targets visible during a swap. The page strip remains
+  // available when reading a single page on a phone or portrait tablet.
+  const compactBook = size.width < 600 && !overview && !props.swapping;
+  const single = focusFrame || (compactBook && (!paired || count === 1));
+  const bookScale = single ? Math.max(0.4, Math.min((size.width - 48) / w, (size.height - 48) / h)) : Math.max(0.4, Math.min(
+    (size.width - (narrow || count <= 2 ? 36 : 108)) / (2 * w),
+    (size.height - (narrow && count > 2 ? 94 : 36)) / h,
   ));
   const cols = Math.max(1, Math.min(count, Math.floor((size.width - 16) / (narrow ? 138 : 194))));
   const gridScale = Math.max(0.4, Math.min(226, (size.width - 32) / cols - 20) / w);
@@ -124,6 +130,7 @@ export function JournalBook(props: Props) {
         labels={labels.get(spread.id) ?? new Map()}
         shapeOf={(slot, pl) => resolveShape(slot, pl, project.settings)}
         interactive={interactive}
+        cornerHandles={props.cornerHandles}
         onResize={interactive && spread.id === spreadId ? props.onResize : undefined}
         onSelectSlot={(id) => props.onSelect(target(id))}
         onDropAsset={(id, asset) => props.onDrop(target(id), asset)}
@@ -193,41 +200,24 @@ export function JournalBook(props: Props) {
               </div>
             ))}
           </div>
-        ) : focusFrame ? (
+        ) : single ? (
           <div className="jb-focus">{leaf(active)}</div>
         ) : (
           <div className={`jb-facing${narrow ? " compact" : ""}`}>
-            <button aria-label="Previous two pages" onClick={() => showPage(left - 2)} disabled={!left}>
+            {count > 2 && <button aria-label="Previous two pages" onClick={() => showPage(left - 2)} disabled={!left}>
               <Icon name="left" />
-            </button>
+            </button>}
             <div className="jb-cover">
-              <i className="jb-ribbon" />
               {leaf(left)}
               {leaf(left + 1)}
             </div>
-            <button aria-label="Next two pages" onClick={() => showPage(left + 2)} disabled={left + 2 >= count}>
+            {count > 2 && <button aria-label="Next two pages" onClick={() => showPage(left + 2)} disabled={left + 2 >= count}>
               <Icon name="right" />
-            </button>
+            </button>}
           </div>
         )}
       </div>
-      {!overview && !focusFrame && count > 1 && (
-        <div className="jb-strip" ref={strip} aria-label="Journal pages" role="group">
-          {spreads.map((s, i) => (
-            <button
-              key={s.id}
-              className={`strip-item${active === i ? " active" : ""}`}
-              aria-label={`Select page ${i + 1}`}
-              aria-current={active === i ? "page" : undefined}
-              onClick={() => showPage(i)}
-            >
-              {page(s, 34 / h, false)}
-              <span className="caption">{i + 1}</span>
-            </button>
-          ))}
-        </div>
-      )}
-      <p className="jb-help">
+      <p className="jb-help" hidden={!overview && (!slotId || props.cornerHandles)}>
         {overview
           ? "Drag pages to reorder them, or use the arrows below each page."
           : focusFrame ? "Drag either edge to change the width."
@@ -237,17 +227,40 @@ export function JournalBook(props: Props) {
             ? "Drag or use the arrow keys to pan. Scroll over the photo to zoom."
             : "Drag photos to swap them, or select one to crop and edit."}
       </p>
-      <div className="jb-tools">
-        <button onClick={() => onOverview(!overview)}>
-          <Icon name={overview ? "book" : "grid"} />
-          {overview ? "Book view" : "All pages"}
-        </button>
-        <strong aria-live="polite">
-          {overview ? `${count} page${count === 1 ? "" : "s"}`
-            : focusFrame ? `Page ${active + 1}`
-            : <>{left + 1}{left + 1 < count && `–${left + 2}`} of {count}</>}
-        </strong>
-        {props.toolbar}
+      <div className="jb-footer">
+        {!overview && !focusFrame && count > 1 && (
+          <div className="jb-strip" ref={strip} aria-label="Journal pages" role="group">
+            {spreads.map((s, i) => (
+              <button
+                key={s.id}
+                className={`strip-item${active === i ? " active" : ""}`}
+                aria-label={`Select page ${i + 1}`}
+                aria-current={active === i ? "page" : undefined}
+                onClick={() => showPage(i)}
+              >
+                {page(s, 34 / h, false)}
+                <span className="caption">{i + 1}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="jb-tools">
+          <button onClick={() => onOverview(!overview)}>
+            <Icon name={overview ? "book" : "grid"} />
+            {overview ? "Book view" : "All pages"}
+          </button>
+          <strong aria-live="polite">
+            {overview ? `${count} page${count === 1 ? "" : "s"}`
+              : single ? `${active + 1} of ${count}`
+              : <>{left + 1}{left + 1 < count && `–${left + 2}`} of {count}</>}
+          </strong>
+          {compactBook && !focusFrame && count > 1 &&
+            <button className="jb-pair" aria-label="Show facing pages" aria-pressed={paired}
+              title={paired ? "Show one page" : "Show facing pages"} onClick={() => setPaired(!paired)}>
+              <Icon name={paired ? "paper" : "book"} size={20} />
+            </button>}
+          {props.toolbar}
+        </div>
       </div>
     </div>
   );

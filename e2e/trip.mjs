@@ -9,7 +9,7 @@
  *
  * Run with a server up:  node e2e/trip.mjs [url]
  */
-import { dismissTour, launch } from "./browser.mjs";
+import { dismissTour, launch, openTools } from "./browser.mjs";
 import { checkArrangeFixes } from "./arrangeFixes.mjs";
 
 const URL_ = process.argv[2] ?? "http://localhost:5177/";
@@ -177,6 +177,7 @@ const run = async () => {
   // Choose the tool rather than trusting the default: the app remembers the
   // last one used, and other suites — the tour's especially — leave it on
   // something else.
+  await openTools(page);
   await page.waitForSelector(".seg.modes button");
   await page.click('.seg.modes button:has-text("Journal")');
   await page.getByRole("button", { name: "Layouts", exact: true }).click();

@@ -9,6 +9,11 @@ export function DecorationGuides({ guides, scale, miniature = false }: {
   return guides?.map(({ kind, x_mm, y_mm, w_mm, h_mm }, i) => {
     const width = w_mm * scale;
     const height = h_mm * scale;
+    if (kind === "notes") return (
+      <span key={i} className="decoration-guide notes" role="img"
+        aria-hidden={miniature} aria-label="Space for handwriting"
+        style={{ left: x_mm * scale, top: y_mm * scale, width, height }} />
+    );
     const vertical = kind === "washi" && height > width;
     const mm = Math.min(w_mm, h_mm);
     const label = kind === "washi" ? `${mm} mm washi` : `Sticker · ${mm} mm`;

@@ -7,11 +7,11 @@
   border-radius: 20px;
   border: 1px solid var(--line);
   padding: clamp(16px, 4vw, 28px);
-  box-shadow: 0 22px 66px #162f4a35;
+  box-shadow: 0 22px 66px #30271938;
   overflow-wrap: anywhere;
   overscroll-behavior: contain;
 }
-.lr-unlock::backdrop { background: #12294a77; backdrop-filter: blur(3px); }
+.lr-unlock::backdrop { background: #23281977; backdrop-filter: blur(3px); }
 .lr-unlock .unlock-top, .lr-unlock .unlock-actions {
   display: flex;
   align-items: center;
@@ -19,12 +19,12 @@
   flex-wrap: wrap;
   gap: 8px;
 }
-.lr-unlock .unlock-top strong { color: var(--accent); }
+.lr-unlock .unlock-top strong { color: var(--rust); }
 .lr-unlock h2 { font: 700 clamp(24px, 6vw, 31px)/1.1 Fraunces, Georgia, serif; margin: 16px 0; }
 .lr-unlock .unlock-price { font-weight: 700; font-size: 19px; margin: 0; }
 .lr-unlock .unlock-price span { font: 400 14px DM, sans-serif; color: var(--muted); }
 .lr-unlock .unlock-note { background: var(--panel-2); padding: 14px; border-radius: 10px; }
-.lr-unlock a { color: var(--accent); }
+.lr-unlock a { color: var(--rust); text-underline-offset: 3px; }
 .lr-unlock input { min-width: 0; flex: 1 1 155px; padding: 10px; border-radius: 8px; border: 1px solid var(--muted); font-size: 16px; }
 .lr-unlock label { font-weight: 700; margin-bottom: 5px; }
 .lr-unlock button { min-height: 44px; }

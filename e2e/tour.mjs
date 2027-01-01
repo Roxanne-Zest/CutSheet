@@ -11,7 +11,7 @@
  */
 import { checkRecovery } from "./recovery.mjs";
 import { checkLoading } from "./loading.mjs";
-import { launch } from "./browser.mjs";
+import { launch, openTools } from "./browser.mjs";
 
 const URL_ = process.argv[2] ?? "http://localhost:5177/";
 
@@ -157,6 +157,7 @@ const run = async (browser) => {
   }
 
   // ---- the Tour button is the way back in, and it gives the tool back
+  await openTools(page);
   await page.locator('.topbar .modes button:has-text("Sheet sizer")').click();
   await page.waitForSelector(".sizer-stage");
   await page.locator('[data-tour="replay"]').click();

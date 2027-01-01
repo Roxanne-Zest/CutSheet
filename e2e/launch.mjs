@@ -5,6 +5,7 @@ import { PDFDocument } from "pdf-lib";
 import { checkSandbox } from "./sandbox.mjs";
 
 export async function checkLaunch(browser, url) {
+  const brand = "Snip & Place";
   const errors = [];
   const remote = [];
   const studio = async () => {
@@ -27,7 +28,10 @@ export async function checkLaunch(browser, url) {
   };
   try {
     await original.goto(new URL("/welcome", url).href);
+    assert.equal(await original.title(), brand);
     await original.getByText("2 A4 sheets · 0 photos turned").waitFor();
+    await original.getByText("How do I move a journal to another browser?").click();
+    await original.getByText("Back up journal", { exact: true }).waitFor();
     for (const width of [320, 390, 768, 1440]) {
       await original.setViewportSize({ width, height: 900 });
       assert.ok(await original.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "welcome width " + width);
@@ -40,10 +44,13 @@ export async function checkLaunch(browser, url) {
     await click(original, "Print sheets");
     await click(original, "Print PDF");
     const sample = await download(original, "Download PDF");
-    assert.equal((await PDFDocument.load(await readFile(await sample.path()))).getPageCount(), 5);
+    const samplePdf = await PDFDocument.load(await readFile(await sample.path()), { updateMetadata: false });
+    assert.equal(samplePdf.getProducer(), brand);
+    assert.equal(samplePdf.getPageCount(), 5);
     console.log("ok    welcome, mobile layout, rotation comparison and free sample match the four-page journal");
 
     await original.goto(new URL("/?open=journal", url).href);
+    assert.equal(await original.title(), brand);
     await click(original, "Four grid");
     await original.setInputFiles('input[type="file"]', fileURLToPath(new URL("../public/studio/amalfi-1.jpg", import.meta.url)));
     await original.locator(".chip").first().click();
@@ -52,8 +59,11 @@ export async function checkLaunch(browser, url) {
     await click(original, "Project options");
     await original.getByLabel("Project name").fill("My trip");
     const job = await download(original, "Back up journal");
-    assert.equal(job.suggestedFilename(), "My-trip.littlerule");
+    assert.equal(job.suggestedFilename(), "My-trip.snipplace");
     const backup = await readFile(await job.path());
+    // Both file extensions share the original version 1 journal format.
+    const v1 = Buffer.from("LR-JOURNAL\x01");
+    assert.deepEqual(backup.subarray(0, v1.length), v1);
 
     // The second browser context starts with an unrelated local journal.
     await copy.goto(new URL("/?open=journal&licence=preview", url).href);
@@ -62,8 +72,12 @@ export async function checkLaunch(browser, url) {
     await click(copy, "Close");
     await click(copy, "Project options");
     await copy.getByLabel("Project name").fill("Keep this one");
+    // Playwright can bypass the picker filter, so also check what users can select.
+    const picker = copy.getByLabel("Journal backup file");
+    const accept = (await picker.getAttribute("accept")).split(",").map(ext => ext.trim());
+    assert.ok(accept.includes(".snipplace") && accept.includes(".littlerule"));
     const restore = async (buffer) => {
-      await copy.getByLabel("Journal backup file").setInputFiles({
+      await picker.setInputFiles({
         name: "copy.littlerule", mimeType: "application/octet-stream", buffer,
       });
       await click(copy, "Restore as a copy");
@@ -85,7 +99,7 @@ export async function checkLaunch(browser, url) {
     assert.equal(await copy.locator(".saved-journal").count(), 1);
     assert.match(await copy.locator(".saved-journal").innerText(), /Keep this one/);
     await click(copy, "Done");
-    console.log("ok    free backup, damaged file rejection and restored original photo in a fresh browser after reload");
+    console.log("ok    .snipplace download, damaged file rejection and .littlerule restore in a fresh browser after reload");
 
     await click(copy, "Print sheets");
     await click(copy, "Print PDF");

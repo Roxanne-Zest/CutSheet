@@ -4,7 +4,8 @@ import type { FrameWidth, JournalFormat, Slot, Spread } from "../types";
 import { moveEdge } from "../lib/frames";
 import type { Edge } from "../lib/frames";
 
-export function FrameHandles({ slot, spread, format, scale, preview, onPreview, onCommit }: {
+export function FrameHandles({ slot, spread, format, scale, preview, onPreview, onCommit, corners }: {
+  corners?: boolean;
   slot: Slot;
   spread: Spread;
   format: JournalFormat;
@@ -19,15 +20,17 @@ export function FrameHandles({ slot, spread, format, scale, preview, onPreview, 
   const widthAt = (edge: Edge, e: PointerEvent) =>
     move(edge, (e.clientX - drag.current!.start) / scale);
 
+  const edges: Edge[] = corners ? ["left", "right", "left", "right"] : ["left", "right"];
   return (
-    <div className="resize-box" style={{
+    <div className={corners ? "resize-box corners" : "resize-box"} style={{
       left: shown.x_mm * scale, top: slot.y_mm * scale, width: shown.w_mm * scale,
       height: slot.h_mm * scale, transform: `rotate(${slot.rotation_deg}deg)`,
     }} onClick={(e) => e.stopPropagation()}>
-      <span className={slot.h_mm * scale < 85 || shown.w_mm * scale < 75 ? "above" : ""}
-        aria-live="polite">{shown.w_mm} mm</span>
-      {(["left", "right"] as const).map((edge) => (
-        <button key={edge} className={`resize-handle ${edge}`} aria-label={`Resize ${edge} edge`}
+      {(!corners || preview) && <span className={slot.h_mm * scale < 85 || shown.w_mm * scale < 75 ? "above" : ""}
+        aria-live="polite">{shown.w_mm} mm</span>}
+      {edges.map((edge, index) => (
+        <button key={index} className={`resize-handle ${edge} ${index < 2 ? "top" : "bottom"}`}
+          aria-label={corners ? `Resize width from ${index < 2 ? "top" : "bottom"} ${edge}` : `Resize ${edge} edge`}
           title="Drag or use the left and right arrow keys"
           onPointerDown={(e) => {
             if (e.button !== 0 || drag.current) return;

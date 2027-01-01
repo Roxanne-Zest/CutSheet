@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { dismissTour } from "./browser.mjs";
+import { dismissTour, openTools } from "./browser.mjs";
 
 export async function checkFit(browser, url) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 850 } });
@@ -13,6 +13,7 @@ export async function checkFit(browser, url) {
     await page.goto(url);
     await dismissTour(page);
     await page.reload({ waitUntil: "networkidle" });
+    await openTools(page);
     await button("Cut path").click();
     await button("Try sun").click();
     const readout = page.locator(".readout");

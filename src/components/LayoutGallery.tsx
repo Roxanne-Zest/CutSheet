@@ -103,16 +103,18 @@ export function LayoutGallery({
   onPick: (templateId: string) => void;
   scale?: number;
 }) {
-  const authored = templates.filter((t) => t.origin !== "generated");
+  const paired = templates.filter((t) => t.origin === "authored" && t.manualOnly);
+  const authored = templates.filter((t) => t.origin === "authored" && !t.manualOnly);
   const generated = templates.filter((t) => t.origin === "generated" && !t.manualOnly);
   const fullPage = templates.filter((t) => t.manualOnly && !t.guides && t.id.endsWith("__framed-80"));
-  const feature = templates.filter((t) => t.manualOnly && !t.guides && !fullPage.includes(t));
+  const feature = templates.filter((t) => t.origin === "generated" && t.manualOnly && !t.guides && !fullPage.includes(t));
   const single = generated.filter((t) => t.slots.length === 1 && !t.tags.includes("writing"));
-  const decorated = templates.filter((t) => t.guides?.length);
+  const decorated = templates.filter((t) => t.origin === "generated" && t.guides?.length);
   const shared = { format, activeId, mode, onPick, scale };
 
   return (
     <>
+      <Group title="Amalfi weekend" templates={paired} {...shared} />
       <Group title="Full page" templates={[...fullPage, ...single]} {...shared} />
       <Group title="Hero at the bottom" templates={feature} {...shared} />
       <Group title="Washi & stickers" templates={decorated} {...shared} />

@@ -1,6 +1,10 @@
-# Little Rule
+# Snip & Place
 
-**What you specify in millimetres is what comes out of the printer in millimetres.**
+*Made for keeps.*
+
+Arrange photos for your journal or scrapbook, print them at the size you chose
+and follow the cut guide. The menu beside **Print preview** opens the other
+tools, the tour and third-party licences.
 
 Four tools that share one promise:
 
@@ -29,18 +33,22 @@ Print at 100% → guillotine
 ### Backing up a journal
 
 Open the journal name (**Project options**) and choose **Back up journal**.
-Keep the downloaded `.littlerule` file private. It contains the page layout,
+Keep the downloaded `.snipplace` file private. It contains the page layout,
 print settings, original photos used on the pages and the latest **Just added**
 batch. Other unused photos in the shared tray stay in this browser.
 
 Choose **Restore backup** in the destination browser, select the file and
-choose **Restore as a copy**. Check the pages and generate a fresh PDF for
-the cut guide. Keep the original browser data until you have checked the copy.
+choose **Restore as a copy**. Older `.littlerule` files work without renaming
+or converting them. Check the pages and generate a fresh PDF for the cut
+guide. Keep the original browser data until you have checked the copy.
 Moving to a new web address also needs this step. There is no cloud sync.
 
 ### Launch preview
 
-Open `/welcome` for the interactive sample and planned price. The studio at
+Open `/?open=weekend` for the two-page A5 Amalfi weekend sample, or
+`/?open=sample` for the four-page Standard TN sample. Both are temporary.
+On narrow screens use the book button to switch between one page and two.
+Open `/welcome` for the interactive print example and planned price. The studio at
 `/` remains free. Use `/?licence=preview` to rehearse the export prompt.
 See [Polar sandbox setup and checks](docs/polar-sandbox.md) before testing
 any purchase. No live checkout is configured by this change.

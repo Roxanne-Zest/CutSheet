@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { dismissTour } from "./browser.mjs";
+import { dismissTour, openTools } from "./browser.mjs";
 
 // A 12 mm disc with a 3 mm border needs 18 mm, including 1 mm of colour
 // outside each edge of the original image. Checking file dimensions alone
@@ -16,6 +16,7 @@ export async function checkBorderBounds(browser, url) {
     await page.goto(url);
     await dismissTour(page);
     await page.reload({ waitUntil: "networkidle" });
+    await openTools(page);
     await button("Cut path").click();
     await button("Try sun").click();
     const preview = page.locator(".readout");

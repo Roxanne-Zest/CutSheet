@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
-import { TOUR_SEEN_KEY } from "./browser.mjs";
+import { TOUR_SEEN_KEY, openTools } from "./browser.mjs";
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const rename = async (page, name) => {
@@ -41,6 +41,7 @@ export async function checkStorageFixes(browser, url) {
   const open = async () => {
     const page = await context.newPage();
     await page.goto(url);
+    await openTools(page);
     await button(page, "Journal").click();
     await saved(page);
     return page;

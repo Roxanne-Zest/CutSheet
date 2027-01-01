@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { PDFDocument } from "pdf-lib";
+import { openTools } from "./browser.mjs";
 
 /** Continue the smoke test with its saved, two-page journal still open. */
 export async function checkStudio(page, out) {
@@ -106,6 +107,7 @@ export async function checkStudio(page, out) {
   assert.deepEqual(await page.locator(".chip img").evaluateAll((imgs) => imgs.map((img) => img.alt)), original);
   console.log("ok    reopening the saved project restores its original pages and photos");
 
+  await openTools(page);
   await click("Sheet sizer");
   await click("Try sample sheet");
   await page.locator(".report").filter({ hasText: "measured 300 px → 25 mm" }).waitFor();

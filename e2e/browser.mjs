@@ -84,3 +84,12 @@ export const TOUR_SEEN_KEY = "cutsheet.tour.seen";
  */
 export const dismissTour = (page) =>
   page.evaluate((key) => localStorage.setItem(key, "1"), TOUR_SEEN_KEY);
+
+/** Journal groups the tool switcher, tour and licences in a dropdown. */
+export async function openTools(page) {
+  await page.locator(".topbar").waitFor();
+  const toggle = page.getByRole("button", { name: "Tools", exact: true });
+  if (await toggle.isVisible() && await toggle.getAttribute("aria-expanded") === "false") {
+    await toggle.click();
+  }
+}

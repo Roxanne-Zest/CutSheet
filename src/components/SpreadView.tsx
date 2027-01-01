@@ -28,6 +28,7 @@ export type SpreadViewProps = {
   onSwap?: (fromPage: string, fromSlot: string, toSlot: string) => void;
   onCropChange: (slotId: string, crop: Placement["crop"]) => void;
   onResize?: (size: FrameWidth) => void;
+  cornerHandles?: boolean;
   interactive?: boolean;
 };
 
@@ -241,7 +242,7 @@ export function SpreadView(props: SpreadViewProps) {
         );
       })}
       {resizing && props.onResize && (
-        <FrameHandles key={resizing.id} slot={resizing} spread={spread} format={format}
+        <FrameHandles key={resizing.id} corners={props.cornerHandles} slot={resizing} spread={spread} format={format}
           scale={scale} preview={preview} onPreview={setPreview} onCommit={props.onResize} />
       )}
     </div>

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
-import { TOUR_SEEN_KEY } from "./browser.mjs";
+import { TOUR_SEEN_KEY, openTools } from "./browser.mjs";
 
 export async function checkWorkspace(browser, url) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -16,6 +16,7 @@ export async function checkWorkspace(browser, url) {
   const open = async () => {
     const page = await context.newPage();
     await page.goto(url);
+    await openTools(page);
     await click(page, "Journal");
     await saved(page);
     return page;
@@ -90,6 +91,7 @@ export async function checkWorkspace(browser, url) {
     await click(b, "Done");
     await saved(b);
     await b.reload();
+    await openTools(b);
     await click(b, "Journal");
     await click(b, "Cut guide");
     assert.match(await review.innerText(), /changed/);
@@ -100,6 +102,7 @@ export async function checkWorkspace(browser, url) {
     await click(b, "Arrange");
     await saved(b);
     await b.reload();
+    await openTools(b);
     await click(b, "Journal");
     await click(b, "Cut guide");
     assert.match(await b.locator(".print-position").innerText(), /Sheet 1 of 2/);

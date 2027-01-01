@@ -8,7 +8,6 @@ import "./launchPage.css";
 type LaunchTarget = "journal" | "sample" | "card" | "sizer" | "cutpath" | "licence";
 type LaunchProps = { onOpen: (target: LaunchTarget) => void };
 
-const [first, ...rest] = APP_NAME.split(" ");
 const photo = (n: number) => `/studio/amalfi-${n}.jpg`;
 
 /** Use the journal's template dimensions and actual packing algorithm. No
@@ -60,27 +59,24 @@ export function LaunchPage({ onOpen }: LaunchProps) {
   return (
     <div className="lr-welcome">
       <header className="lr-head lr-width">
-        <div className="lr-mark">
-          <img src="/favicon.svg" width="44" height="44" alt="" />
-          <span>{first} <em>{rest.join(" ")}</em></span>
-        </div>
+        <img className="lr-mark" src="/wordmark.svg" alt={APP_NAME} width="800" height="176" />
         <button type="button" onClick={() => onOpen("journal")}>Open journal <Icon name="next" /></button>
       </header>
       <main>
         <div className="lr-banner">
           <div className="lr-hero lr-width">
             <div>
-              <p className="lr-label">A print studio for journallers</p>
-              <h1>Make every<br />sheet <em>count.</em></h1>
-              <p>Give your favourite photos a place on the page. Leave room for the story.
-                See how they fit on your paper, then follow the cuts, strip by strip.</p>
+              <p className="lr-label">For journallers &amp; scrapbookers</p>
+              <h1>Made for <em>keeps.</em></h1>
+              <p>Arrange your photos on the page and leave room for the story.
+                Print them at the right size, then follow the cut guide.</p>
               <div className="lr-links">
                 <button className="primary" type="button" onClick={() => onOpen("sample")}>
                   Try the free sample <Icon name="next" />
                 </button>
                 <button type="button" onClick={() => onOpen("card")}><Icon name="printer" /> Check my printer</button>
               </div>
-              <small>Use your browser. No account needed. Your photos stay on your device.</small>
+              <small>No account needed. Your photos stay on your device.</small>
             </div>
             <div className="lr-book" role="img" aria-label="A travel journal with a large photo of Positano, room for notes and four smaller photos on the facing page.">
               <div>
@@ -117,6 +113,30 @@ export function LaunchPage({ onOpen }: LaunchProps) {
             </section>
           </div>
         </div>
+        <section className="lr-help lr-width" aria-labelledby="lr-help-title">
+          <h2 id="lr-help-title">Before you <em>print</em></h2>
+          <details>
+            <summary>Can I check the size before I use photo paper?</summary>
+            <p>Print the free reference card on plain A4 at Actual size (100%). Measure the 100 mm line with a ruler.
+              If it’s off, turn off Fit to page and borderless enlargement, then try again.</p>
+          </details>
+          <details>
+            <summary>How do I move a journal to another browser?</summary>
+            <p>Open the journal name, choose <strong>Back up journal</strong> and keep the file private.
+              In the other browser, open the journal name and choose <strong>Restore backup</strong>, then
+              <strong> Restore as a copy</strong>. Check the pages before clearing anything. The file includes
+              photos on the pages and your latest import. Other unused photos stay in the original tray.</p>
+          </details>
+          <details>
+            <summary>What will a licence cover?</summary>
+            <p>One purchase will unlock personal exports in up to three browser profiles. Each profile counts
+              separately, even on the same computer. You’ll need an internet connection for the licence check
+              when exporting. You can release a browser before switching devices, or use your purchase email
+              to manage activations in the customer portal.</p>
+            <p>The reference card, sample projects and journal backups will stay free. A licence can’t recover
+              your photos. Keep a backup of each journal.</p>
+          </details>
+        </section>
       </main>
       <footer className="lr-width">Roxwell Consulting Ltd trading as {APP_NAME}</footer>
     </div>
