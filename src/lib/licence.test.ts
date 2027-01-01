@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { APP_NAME } from "./app";
 import {
   activate, authoriseExport, deactivate, licenceMessage, licencePreview,
   sandboxConfig, savedActivation, validate,
@@ -61,9 +62,11 @@ describe("opt-in Polar sandbox", () => {
   it("confirms the product and browser for every export, then honours revocation", async () => {
     const config = sandboxConfig()!;
     network.mockResolvedValueOnce(created()).mockResolvedValueOnce(granted())
-      .mockResolvedValueOnce(new Response(null, { status: 404 }));
+      .mockResolvedValueOnce(Response.json({}, { status: 404 }));
     await activate(config, "  " + key + " ");
-    expect(savedActivation(config)).toEqual({ id, key });
+    const { label } = JSON.parse(network.mock.calls[0][1]!.body as string);
+    expect(label.startsWith(APP_NAME + " · ")).toBe(true);
+    expect(savedActivation(config)).toEqual({ id, key, label });
     expect(await authoriseExport()).toBe(true);
     expect(await authoriseExport()).toBe(false);
     expect(network.mock.calls.map(([path]) => path)).toEqual([
@@ -75,6 +78,43 @@ describe("opt-in Polar sandbox", () => {
       key, activation_id: id, organization_id: organization, benefit_id: benefit,
     });
     expect(JSON.stringify(dispatch.mock.calls)).not.toContain(key);
+    expect(dispatch.mock.calls[0][0].detail.invalidActivationId).toBe(id);
+  });
+
+  it("keeps older keys usable and recovers their browser label when Polar supplies it", async () => {
+    const config = sandboxConfig()!;
+    storage.set(config.storage, JSON.stringify({ id, key }));
+    const label = APP_NAME + " · 123abc";
+    network.mockResolvedValueOnce(granted())
+      .mockResolvedValueOnce(Response.json({ ...grant, activation: { id, label } }));
+    expect(await validate(config)).toBe(true);
+    expect(savedActivation(config)?.label).toBeUndefined();
+    expect(await validate(config)).toBe(true);
+    expect(savedActivation(config)).toEqual({ id, key, label });
+  });
+
+  it("keeps a newer activation if an older dialog tries to release it", async () => {
+    const config = sandboxConfig()!;
+    storage.set(config.storage, JSON.stringify({ id, key }));
+    await expect(deactivate(config, "stale-id")).rejects.toThrow(/another tab/);
+    expect(network).not.toHaveBeenCalled();
+    expect(savedActivation(config)?.id).toBe(id);
+  });
+
+  it("never offers to forget a stored key for intermittent or unconfirmed failures", async () => {
+    const config = sandboxConfig()!;
+    storage.set(config.storage, JSON.stringify({ id, key }));
+    network.mockRejectedValueOnce(new Error(key))
+      .mockResolvedValueOnce(Response.json({}, { status: 503 }))
+      .mockResolvedValueOnce(new Response("Proxy not found", { status: 404 }))
+      .mockResolvedValueOnce(Response.json({}, { status: 422 }))
+      .mockResolvedValueOnce(granted());
+    for (let i = 0; i < 4; ++i) {
+      expect(await authoriseExport()).toBe(false);
+      expect(dispatch.mock.calls[i][0].detail.invalidActivationId).toBeUndefined();
+      expect(savedActivation(config)?.id).toBe(id);
+    }
+    expect(await authoriseExport()).toBe(true);
   });
 
   it("releases accidental activations for other products and never saves them", async () => {

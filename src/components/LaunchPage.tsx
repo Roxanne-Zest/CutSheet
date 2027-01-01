@@ -117,6 +117,30 @@ export function LaunchPage({ onOpen }: LaunchProps) {
             </section>
           </div>
         </div>
+        <section className="lr-help lr-width" aria-labelledby="lr-help-title">
+          <h2 id="lr-help-title">Before you <em>print</em></h2>
+          <details>
+            <summary>Can I check the size before I use photo paper?</summary>
+            <p>Print the free reference card on plain A4 at Actual size (100%). Measure the 100 mm line with a ruler.
+              If it’s off, turn off Fit to page and borderless enlargement, then try again.</p>
+          </details>
+          <details>
+            <summary>How do I move a journal to another browser?</summary>
+            <p>Open the journal name, choose <strong>Back up journal</strong> and keep the file private.
+              In the other browser, open the journal name and choose <strong>Restore backup</strong>, then
+              <strong> Restore as a copy</strong>. Check the pages before clearing anything. The file includes
+              photos on the pages and your latest import. Other unused photos stay in the original tray.</p>
+          </details>
+          <details>
+            <summary>What will a licence cover?</summary>
+            <p>One purchase will unlock personal exports in up to three browser profiles. Each profile counts
+              separately, even on the same computer. You’ll need an internet connection for the licence check
+              when exporting. You can release a browser before switching devices, or use your purchase email
+              to manage activations in the customer portal.</p>
+            <p>The reference card, sample projects and journal backups will stay free. A licence can’t recover
+              your photos. Keep a backup of each journal.</p>
+          </details>
+        </section>
       </main>
       <footer className="lr-width">Roxwell Consulting Ltd trading as {APP_NAME}</footer>
     </div>
