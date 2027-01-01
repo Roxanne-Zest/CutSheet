@@ -8,8 +8,12 @@ export async function checkWeekend(browser, url) {
   const page = await browser.newPage({ viewport: { width: 1180, height: 820 } });
   const button = name => page.getByRole("button", { name, exact: true });
   const click = name => button(name).click();
-  const canvas = page.locator(".jb-leaf canvas").first();
-  const pixels = () => canvas.evaluate(c => c.toDataURL());
+  // Opening and closing the inspector resizes the book asynchronously.
+  // Compare the fixed-size page thumbnail, which uses the same crop renderer.
+  const thumbnail = page.locator(".jb-strip canvas").first();
+  const pixels = () => thumbnail.evaluate(c => c.toDataURL());
+  const expectPixels = data => page.waitForFunction(expected =>
+    document.querySelector(".jb-strip canvas").toDataURL() === expected, data);
   const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
   try {
     await page.goto(new URL("/?open=weekend", url).href);
@@ -26,11 +30,14 @@ export async function checkWeekend(browser, url) {
     await click("Crop and edit photo");
     const original = await pixels();
     await click("Rotate clockwise");
-    await page.waitForFunction(before => document.querySelector(".jb-leaf canvas").toDataURL() !== before, original);
+    await page.waitForFunction(before => document.querySelector(".jb-strip canvas").toDataURL() !== before, original);
+    const rotated = await pixels();
     await click("Undo");
-    await page.waitForFunction(before => document.querySelector(".jb-leaf canvas").toDataURL() === before, original);
+    await expectPixels(original);
     await click("Redo");
+    await expectPixels(rotated);
     await click("Undo");
+    await expectPixels(original);
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.locator(".jb-focus").waitFor();
