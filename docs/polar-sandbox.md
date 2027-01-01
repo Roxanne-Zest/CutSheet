@@ -4,7 +4,7 @@ This is the Snip & Place checkout preview for Roxwell Consulting Ltd. It does no
 
 ## Existing Polar test build
 
-Open `/?licence=preview` on the Netlify deploy preview for `codex/snip-and-place-combined-preview`. This review uses the private **Little Rule Personal Licence** in the **littlerule** sandbox. The checkout retains the original product name. Ordinary builds stay free. The hosted success page lets the customer retrieve the key. Cancelling returns to the welcome page in the checkout tab, leaving the editor open in its original tab. Test recovery while the benefit is still granted. Follow the [release checklist](release-checklist.md) before preparing a production build.
+Open [the combined preview](https://deploy-preview-31--cutsheettn.netlify.app/?licence=preview) on PR #31. The checkout link is specific to this preview so the back arrow returns to its welcome page. This review uses the private **Little Rule Personal Licence** in the **littlerule** sandbox. The checkout retains the original product name. Ordinary builds stay free. The hosted success page lets the customer retrieve the key. Cancelling returns to the welcome page in the checkout tab, leaving the editor open in its original tab. Test recovery while the benefit is still granted. Follow the [release checklist](release-checklist.md) before preparing a production build.
 
 ## Setup
 

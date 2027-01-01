@@ -11,11 +11,11 @@
 # preview. Other branches and production build the free studio without them.
 [context.deploy-preview]
   command = """
-  if [ "$HEAD" = "codex/snip-and-place-combined-preview" ]; then
+  if [ "$HEAD" = "codex/snip-and-place-combined-preview" ] && [ "$REVIEW_ID" = "31" ]; then
     export VITE_POLAR_SANDBOX_ORGANIZATION_ID='31c0aef0-e418-4d68-93c3-42879e89b913'
     export VITE_POLAR_SANDBOX_BENEFIT_ID='fd51f042-fc02-4917-8c98-f33ec36f9da6'
     export VITE_POLAR_SANDBOX_SLUG='littlerule'
-    export VITE_POLAR_SANDBOX_CHECKOUT_LINK='https://sandbox-api.polar.sh/v1/checkout-links/polar_cl_FYhl7OB4J5jcWp49x53yPpiYhwtuRZso64R5s4QxvzM/redirect'
+    export VITE_POLAR_SANDBOX_CHECKOUT_LINK='https://sandbox-api.polar.sh/v1/checkout-links/polar_cl_P3VwXRMvcEAqaRQeEOd9jTpvanWMTlXy6Bt470GU4N8/redirect'
   fi
   npm run build
   """
