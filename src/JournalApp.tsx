@@ -90,8 +90,9 @@ type PendingChange =
   | { kind: "template"; templateId: string; name: string; drops: number }
   | { kind: "format"; formatId: string; name: string; drops: number };
 
+type Sample = "sample" | "weekend";
 type JournalProps = {
-  startWithSample?: boolean;
+  startWithSample?: Sample;
   actionsRoot: HTMLElement | null;
   active: boolean;
   onPrinterCheck: () => void;
@@ -99,19 +100,20 @@ type JournalProps = {
 type View = "arrange" | "print" | "cut";
 
 export function JournalApp(props: JournalProps) {
-  const [session, setSession] = useState<"saved" | "sample" | File[]>(props.startWithSample ? "sample" : "saved");
-  const sample = session === "sample";
+  const [session, setSession] = useState<"saved" | Sample | File[]>(props.startWithSample ?? "saved");
+  const sample = session === "sample" || session === "weekend";
   return (
-    <Editor key={sample ? "sample" : "saved"} {...props} sample={sample}
+    <Editor key={sample ? session : "saved"} {...props} sample={sample} weekend={session === "weekend"}
       initialFiles={Array.isArray(session) ? session : null}
       onStart={(files) => setSession(Array.from(files))}
-      onSample={(open) => setSession(open ? "sample" : "saved")} />
+      onSample={setSession} />
   );
 }
 
-function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initialFiles, onStart }: JournalProps & {
+function Editor({ actionsRoot, active, onPrinterCheck, sample, weekend, onSample, initialFiles, onStart }: JournalProps & {
   sample: boolean;
-  onSample: (open: boolean) => void;
+  weekend: boolean;
+  onSample: (session: Sample | "saved") => void;
   initialFiles: File[] | null;
   onStart: (files: FileList) => void;
 }) {
@@ -149,6 +151,9 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
   const [sources, setSources] = useState<Map<string, Source>>(new Map());
   const [spreadId, setSpreadId] = useState<string | null>(null);
   const [slotId, setSlotId] = useState<string | null>(null);
+  // Keep the book in view while using the quick tools. Tapping a frame
+  // or Crop opens the full inspector, including precise width controls.
+  const [quickEdit, setQuickEdit] = useState(false);
   const [resizing, setResizing] = useState(false);
   useEffect(() => { setResizing(false); }, [spreadId, slotId, view, overview]);
   const [assetId, setAssetId] = useState<string | null>(null);
@@ -169,7 +174,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
     async function load() {
       const { signal } = controller;
       const data = sample
-        ? await modules.sample().then(({ sampleJournal }) => sampleJournal(signal))
+        ? await modules.sample().then(({ sampleJournal }) => sampleJournal(signal, weekend))
         : await db.loadWorkspace();
       if (signal.aborted) return;
       const loaded = initialFiles ? newProject() : data.project ?? newProject();
@@ -179,6 +184,10 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
         ...loaded, settings: { ...DEFAULT_SETTINGS, ...loaded.settings },
       } });
       setSpreadId(loaded.spreads[0]?.id ?? null);
+      if (weekend) {
+        setSlotId(loaded.spreads[0]?.placements[0]?.slotId ?? null);
+        setQuickEdit(true);
+      }
     }
     void load().catch(() => {
       if (!controller.signal.aborted) setError(sample
@@ -186,7 +195,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
         : "Couldn’t open your saved projects. Check that browser storage is available.");
     });
     return () => controller.abort();
-  }, [sample, initialFiles]);
+  }, [sample, initialFiles, weekend]);
 
   // ---- decode photos once each
   useEffect(() => {
@@ -811,7 +820,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
   if (!project || !format) {
     return <div className="empty-state" role="status">
       {error ?? "Opening your journal…"}
-      {error && sample && <button onClick={() => onSample(false)}>Back to my journal</button>}
+      {error && sample && <button onClick={() => onSample("saved")}>Back to my journal</button>}
     </div>;
   }
 
@@ -871,7 +880,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
     if (assets.length) setDialog("trip");
     else rail.current?.querySelector<HTMLInputElement>('input[type="file"]')?.click();
   };
-  const openSample = async () => {
+  const openSample = async (which: Sample = "sample") => {
     if (reading) return;
     if (!sample) {
       try {
@@ -882,7 +891,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
         return;
       }
     }
-    onSample(!sample);
+    onSample(sample ? "saved" : which);
   };
 
   const switchSlots = (from: SlotRef, to: SlotRef) => {
@@ -896,6 +905,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
     else if (assetId) placeAsset(target, assetId);
     else {
       showPage(target.spreadId);
+      setQuickEdit(false);
       setSlotId(target.slotId);
     }
   };
@@ -914,7 +924,6 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
           disabled={(step === "print" && !items.length) || (step === "cut" && !allFit)}
           onClick={() => navigate(step)}
         >
-          <Icon name={["book", "paper", "cut"][index]} />
           {["Arrange", "Print sheets", "Cut guide"][index]}
         </button>
       ))}
@@ -949,7 +958,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
       }) };
     });
   };
-  const inspector = view === "arrange" && spread && selectedSlot && (
+  const inspector = view === "arrange" && spread && selectedSlot && !quickEdit && (
     <aside className="rail right studio-inspector" aria-label={selectedPlacement ? "Edit photo" : "Edit frame"}>
       <section>
         <div className="row">
@@ -990,6 +999,34 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
         />}
       </section>
     </aside>
+  );
+  const quickTools = (
+    <div className="quick-tools" role="group" aria-label="Journal edits">
+      {view === "arrange" && spread && !overview && <>
+        <button className="ghost" title="Crop and edit photo" aria-label="Crop and edit photo"
+          aria-pressed={!!inspector}
+          disabled={!selectedSlot && !spread.placements.length}
+          onClick={() => {
+            if (selectedSlot) {
+              setQuickEdit(!quickEdit);
+              setResizing(false);
+            } else if (spread.placements.length) {
+              showPage(spread.id);
+              setSwapping(null);
+              setQuickEdit(false);
+              setSlotId(spread.placements[0].slotId);
+            }
+          }}><Icon name="crop" size={25} /></button>
+        <button className="ghost" title="Rotate clockwise" aria-label="Rotate clockwise"
+          disabled={!selectedPlacement} onClick={() => rotatePlacement(1)}>
+          <Icon name="clockwise" size={25} />
+        </button>
+      </>}
+      <button className="ghost" aria-label="Undo" title="Undo" disabled={!history.past.length}
+        onClick={() => travel("undo")}><Icon name="undo" size={24} /></button>
+      <button className="ghost" aria-label="Redo" title="Redo" disabled={!history.future.length}
+        onClick={() => travel("redo")}><Icon name="redo" size={24} /></button>
+    </div>
   );
   const projectButton = (
     <button className="project-name ghost" onClick={() => void openProjects()} disabled={reading} aria-label="Project options">
@@ -1042,6 +1079,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
 
       <LayoutGallery
         templates={templates}
+        scale={0.48}
         format={format}
         activeId={galleryMode === "change" ? spread?.templateId : undefined}
         mode={spread ? galleryMode : "add"}
@@ -1094,15 +1132,12 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
   return (
     <>
       {actionsRoot && createPortal(<>
-        <button className="ghost" aria-label="Undo" title="Undo" disabled={!history.past.length}
-          onClick={() => travel("undo")}><Icon name="undo" /></button>
-        <button className="ghost" aria-label="Redo" title="Redo" disabled={!history.future.length}
-          onClick={() => travel("redo")}><Icon name="redo" /></button>
+        {navigation}
+        {view !== "arrange" && quickTools}
         <button className="primary" data-tour="journal-output"
           disabled={view === "arrange" ? !items.length : !canPrint}
           onClick={() => view === "arrange" ? navigate("print") : reviewPrint()}>
           {view === "arrange" ? "Print preview" : "Print PDF"}
-          <Icon name={view === "arrange" ? "next" : "download"} />
         </button>
       </>, actionsRoot)}
       {view === "arrange" ? (
@@ -1116,10 +1151,10 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
             </div>
             <div className="seg rail-tabs">
               <button className={panel === "layouts" ? "active" : ""} aria-pressed={panel === "layouts"} onClick={() => showPanel("layouts")}>
-                <Icon name="layout" /> Layouts
+                Layouts
               </button>
               <button className={panel === "photos" ? "active" : ""} aria-pressed={panel === "photos"} onClick={() => showPanel("photos")}>
-                <Icon name="image" /> Photos
+                Photos
               </button>
             </div>
             <section hidden={panel !== "photos"} className="studio-tray">
@@ -1159,12 +1194,15 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
             </div>
           </aside>
           <main className="studio-stage">
-            {navigation}
             <div className="mobile-only mobile-tools">
+              {!drawer && <button aria-label="Project options" title="Project options" onClick={() => void openProjects()} disabled={reading}>
+                <Icon name="book" />
+              </button>}
               <button onClick={() => showPanel("photos")}><Icon name="image" />Photos</button>
               <button onClick={openTrip}>Arrange a trip</button>
               {sample && <button onClick={() => void openSample()}>Exit sample</button>}
             </div>
+            {(spread || history.past.length > 0 || history.future.length > 0) && quickTools}
             {swapping && (
               <div className="studio-instruction" role="status">Choose another photo or an empty slot.
                 <button onClick={() => setSwapping(null)}>Cancel</button>
@@ -1183,7 +1221,8 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
                 sources={sources}
                 items={items}
                 onSelect={select}
-                onResize={resizing ? resizeFrame : undefined}
+                onResize={resizing || (quickEdit && !!selectedSlot) ? resizeFrame : undefined}
+                cornerHandles={quickEdit && !!selectedSlot}
                 onDrop={placeAsset}
                 onSwap={switchSlots}
                 onCrop={(target, crop) => patchPlacement(target, (pl) => ({ ...pl, crop }),
@@ -1196,6 +1235,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
                   setProject({ ...project, spreads: reorder(project.spreads, id, index) });
                   showPage(id);
                 }}
+                swapping={!!swapping}
                 overview={overview}
                 onOverview={(open) => { setOverview(open); setSlotId(null); }}
                 sample={sample}
@@ -1208,16 +1248,19 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
             ) : (
               <div className="empty-state studio-start">
                 <div className="sample-pile" aria-hidden="true">
-                  {[6, 1, 8].map((n) => <img key={n} src={`/studio/amalfi-${n}.jpg`} alt="" />)}
+                  {[3, 1, 2].map((n) => <img key={n} src={`/studio/weekend-${n}.jpg`} alt="" />)}
                 </div>
                 <h2>{assets.length ? "Let’s lay out your photos" : "Start a journal"}</h2>
-                <p>Arrange a whole collection into pages, then fit the prints together on your paper for easy cutting.</p>
+                <p>Choose your photos, lay them out on the page and print them at the right size for your journal.</p>
                 <div className="row wrap">
                   <button className="primary" disabled={reading} onClick={openTrip}>
                     <Icon name={assets.length ? "magic" : "plus"} /> {assets.length ? "Arrange photos" : "Choose photos"}
                   </button>
                   <button onClick={() => showPanel("layouts")}><Icon name="layout" /> Pick a layout</button>
                 </div>
+                {!sample && <button className="ghost try-sample" disabled={reading} onClick={() => void openSample("weekend")}>
+                  Try the two-page sample <Icon name="next" />
+                </button>}
                 {!sample && <button className="ghost try-sample" disabled={reading} onClick={() => void openSample()}>
                   Try the Amalfi Coast sample <Icon name="next" />
                 </button>}
@@ -1231,12 +1274,13 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
           index={cutPosition?.signature === signature ? cutPosition.index : 0}
           onMove={(index) => setCutPosition({ signature, index })}
           needsExport={needsExport}
-          sources={sources} onSettings={patchSettings} navigation={navigation} output={output}
+          sources={sources} onSettings={patchSettings} output={output}
           onView={navigate}
           onLocate={(item) => {
             navigate("arrange");
             setOverview(false);
             showPage(item.fromSpread);
+            setQuickEdit(false);
             setSlotId(item.fromSlot);
           }}
         />
@@ -1309,6 +1353,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
             <p className="hint">All your journals share the photo tray in this browser.</p>
             <button onClick={() => void switchProject(newProject())}>New project</button>
           </>}
+          {!sample && <button onClick={() => void openSample("weekend")} disabled={reading}>Try the two-page sample</button>}
           <button onClick={() => void openSample()} disabled={reading}>
             {sample ? "Back to my journal" : "Try the Amalfi Coast sample"}
           </button>

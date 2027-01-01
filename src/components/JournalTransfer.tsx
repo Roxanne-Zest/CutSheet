@@ -3,6 +3,8 @@ import type { Asset, Project } from "../types";
 import { modules } from "../lib/deferred";
 import { Icon } from "./Icon";
 
+const BACKUP_EXTENSION = ".snipplace";
+
 type Props = {
   project: Project;
   assets: Asset[];
@@ -41,9 +43,9 @@ export function JournalTransfer({ project, assets, onBusy, beforeRestore, onRest
       try {
         const link = document.createElement("a");
         link.href = url;
-        link.download = (project.name.trim().replace(/[^\p{L}\p{N}_-]+/gu, "-") || "Journal") + ".littlerule";
+        link.download = (project.name.trim().replace(/[^\p{L}\p{N}_-]+/gu, "-") || "Journal") + BACKUP_EXTENSION;
         link.click();
-        setMessage("Check your downloads for the .littlerule file. Keep it somewhere private.");
+        setMessage(`Check your downloads for the ${BACKUP_EXTENSION} file. Keep it somewhere private.`);
       } finally {
         window.setTimeout(() => URL.revokeObjectURL(url), 60000);
       }
@@ -61,7 +63,7 @@ export function JournalTransfer({ project, assets, onBusy, beforeRestore, onRest
       <h3>Backup and restore</h3>
       <p className="hint">Save this journal with its original photos and the latest “Just added” batch.
         Other photos in the shared tray stay in this browser.</p>
-      <input type="file" accept=".littlerule" ref={picker} hidden aria-label="Journal backup file"
+      <input type="file" accept={`${BACKUP_EXTENSION},.littlerule`} ref={picker} hidden aria-label="Journal backup file"
         onChange={(e) => {
           const chosen = e.currentTarget.files?.[0];
           e.currentTarget.value = "";

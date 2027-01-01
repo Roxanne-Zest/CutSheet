@@ -1,8 +1,8 @@
 # Rehearsing a £19 purchase
 
-This is a preview for Roxwell Consulting Ltd trading as Little Rule. It does not collect real payments. The default app keeps all exports free. Open `/?licence=preview` to try the offer. Close leaves the test in place, while Return to free preview restores normal behaviour in the same tab. Neither action deletes photos, projects or activation records.
+This is the Snip & Place checkout preview for Roxwell Consulting Ltd. It does not collect real payments. The default app keeps all exports free. Open `/?licence=preview` to try the offer. Close leaves the test in place, while Return to free preview restores normal behaviour in the same tab. Neither action deletes photos, projects or activation records.
 
-## Little Rule test build
+## Existing Polar test build
 
 [PR 28’s payment preview](https://deploy-preview-28--cutsheettn.netlify.app/?licence=preview) is wired to the private **Little Rule Personal Licence** in the **littlerule** sandbox. The four public values in `netlify.toml` apply only to Netlify deploy previews with review ID 28. Ordinary builds are unchanged. Remove that review-specific block before promoting the work. Leave the hosted success page enabled so the customer can retrieve their key. Cancelling checkout returns to the welcome page in the checkout tab, leaving the editor open in its original tab.
 

@@ -294,6 +294,19 @@ const A5: Template[] = [
       s("S1", 10, 10, 61.5, 140, 0, "arch"), s("S2", 76.5, 10, 61.5, 140, 0, "arch"),
     ],
   },
+  {
+    id: "a5__coast", formatId: "a5", name: "Coast",
+    note: "A big landscape with a panorama underneath.",
+    manualOnly: true, tags: ["hero", "editorial"],
+    slots: [s("S1", 10, 11, 128, 107), s("S2", 10, 128, 128, 71)],
+  },
+  {
+    id: "a5__postcard", formatId: "a5", name: "Postcard",
+    note: "A portrait with a space to write beside it, above a landscape.",
+    manualOnly: true, tags: ["editorial", "writing"],
+    slots: [s("S1", 10, 11, 68, 86), s("S2", 10, 105, 128, 94)],
+    guides: [{ kind: "notes", x_mm: 86, y_mm: 28, w_mm: 52, h_mm: 66 }],
+  },
 ];
 
 // ---------------------------------------------------------------------------

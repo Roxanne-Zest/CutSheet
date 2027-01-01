@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { PDFDocument, PDFName, decodePDFRawStream } from "pdf-lib";
-import { dismissTour } from "./browser.mjs";
+import { dismissTour, openTools } from "./browser.mjs";
 
 export async function checkArrangeFixes(browser, url) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -33,6 +33,7 @@ export async function checkArrangeFixes(browser, url) {
     await page.goto(url);
     await dismissTour(page);
     await page.reload({ waitUntil: "networkidle" });
+    await openTools(page);
     await click("Journal");
 
     await importPhotos(1, 2, 3, 4);

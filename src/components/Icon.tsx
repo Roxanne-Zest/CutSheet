@@ -29,6 +29,8 @@ const paths: Record<string, string> = {
   ruler2: "M2 16 16 2l6 6L8 22zM6 12l3 3m0-6 2 2m1-5 3 3",
   path: "M3 15a12 12 0 0 1 12-12 6 6 0 0 1 6 6q-1 10-10 12a7 7 0 0 1-8-6ZM4 20 19 5",
   crop: "M6 2v16h16M2 6h16v16",
+  menu: "M3 5h18M3 12h18M3 19h18",
+  clockwise: "M20 3v6h-6M20 9a8.5 8.5 0 1 0 -1 9",
   list: "M3 6h2m4 0h12M3 12h2m4 0h12M3 18h2m4 0h12",
   printer: "M6 8V3h12v5M6 18H3a1 1 0 0 1-1-1v-6a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v6a1 1 0 0 1-1 1h-3M6 14h12v7H6zM18 11h.5",
   book: "M12 6C9 4 5 4 2 4v15c3 0 7 0 10 2 3-2 7-2 10-2V4c-3 0-7 0-10 2Zm0 0v15",

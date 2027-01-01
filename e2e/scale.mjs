@@ -8,7 +8,7 @@
  *
  * Run with a server up:  node e2e/scale.mjs [url]
  */
-import { dismissTour, launch } from "./browser.mjs";
+import { dismissTour, launch, openTools } from "./browser.mjs";
 import { checkBorderBounds } from "./borderBounds.mjs";
 import { checkStickerFixes } from "./stickerFixes.mjs";
 import assert from "node:assert/strict";
@@ -147,6 +147,7 @@ async function checkPdfWorkerRecovery(browser, artworkBytes, failure) {
       if (frame === page.mainFrame()) errors.push("PDF recovery reloaded the app");
     });
     const click = (name) => page.getByRole("button", { name, exact: true }).click();
+    await openTools(page);
     await click("Sheet sizer");
     await click("Try sample sheet");
     await click("19 mm");
@@ -209,6 +210,7 @@ const run = async () => {
   // the clicks. Say it is not a first visit, then reload into the app proper.
   await dismissTour(page);
   await page.reload({ waitUntil: "networkidle" });
+  await openTools(page);
   await page.waitForSelector(".seg.modes button");
 
   // ================= Feature A — reference card =================

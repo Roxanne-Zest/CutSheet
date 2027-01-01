@@ -45,7 +45,7 @@ export const TOUR: TourStep[] = [
     id: "promise",
     mode: "card",
     title: "Millimetres, all the way through",
-    body: `You say a photo is 54 mm wide and it comes out of the printer 54 mm wide. Everything in ${APP_NAME} is a size you set — nothing is guessed, scaled to fit or rounded to a pixel. There is exactly one thing that can break that, and it is not the app.`,
+    body: `With ${APP_NAME}, you can size a photo to fit the space you left in your journal. If you choose 54 mm, the printed photo should measure 54 mm. Start by checking that your printer keeps those measurements.`,
     anchor: ['[data-tour="title"]'],
     prefer: "below",
   },
@@ -53,7 +53,7 @@ export const TOUR: TourStep[] = [
     id: "tools",
     mode: "card",
     title: "Four tools, one promise",
-    body: "The reference card tells you whether your printer is playing along. The sheet sizer prints artwork somebody else made at its true size. The cut path builds a real vector cut line for a plotter. The journal lays your own photos out on a page. Start at the left.",
+    body: "Use Reference card to check your printer, Sheet sizer to resize artwork and Cut path to prepare stickers for a cutting machine. Journal is where you arrange your photos. Open the menu beside Print preview to switch tools.",
     anchor: ['[data-tour="modes"]'],
     prefer: "below",
   },
@@ -101,7 +101,7 @@ export const TOUR: TourStep[] = [
     id: "journal-trip",
     mode: "journal",
     title: "A trip, arranged",
-    body: "Drop a folder of holiday photos into the tray and this puts them in the order they were taken — read from the photos themselves, so two cameras interleave properly — breaks the spreads where the days break, picks a layout to suit each one, and lays out one photo per burst instead of all five attempts. What comes out is ordinary spreads you can then re-crop and re-flow.",
+    body: "Choose your photos and use Arrange a trip to group them by day. You can change each layout, crop or rotate a photo, and drag it to swap places with another. Undo and Redo sit above the book.",
     anchor: ['[data-tour="trip"]', '[data-tour="modes"]'],
     // The journal's photo tray and arranger are in the left rail, unlike every
     // other panel's controls, so this card sits to its right.
@@ -118,7 +118,7 @@ export const TOUR: TourStep[] = [
   {
     id: "replay",
     title: "That is the whole thing",
-    body: "Tour again from here whenever you want it. The order is the only advice worth repeating: card first, then whichever tool you came for, and measure the rule on anything you print before you take a blade to it.",
+    body: "You can reopen the tour at any time. In Journal, open the menu beside Print preview and choose Tour. Remember to measure the rule on your print before you cut.",
     anchor: ['[data-tour="replay"]', '[data-tour="title"]'],
     prefer: "below",
   },

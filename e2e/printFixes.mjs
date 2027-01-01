@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { PDFDocument, PDFName, decodePDFRawStream } from "pdf-lib";
-import { dismissTour } from "./browser.mjs";
+import { dismissTour, openTools } from "./browser.mjs";
 
 // Read the translation, rotation and size of every painted image in the PDF.
 // Compare the actual image centres and dimensions with the matching A4 preview.
@@ -48,6 +48,7 @@ export async function checkPrintFixes(browser, url) {
     await page.goto(url);
     await dismissTour(page);
     await page.reload({ waitUntil: "networkidle" });
+    await openTools(page);
     await click("Journal");
     await click("Project options");
     await page.getByLabel("Project name").fill("Original project");

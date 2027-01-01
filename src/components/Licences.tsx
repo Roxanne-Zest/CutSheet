@@ -34,7 +34,8 @@ export function Licences({ onClose }: { onClose: () => void }) {
       <details>
         <summary>Typefaces <span>SIL Open Font Licence</span></summary>
         <p>Read the local notices for <a href="/fonts/dm-sans-OFL.txt" target="_blank" rel="noreferrer">DM Sans</a>,{" "}
-          <a href="/fonts/fraunces-OFL.txt" target="_blank" rel="noreferrer">Fraunces</a> and{" "}
+          <a href="/fonts/fraunces-OFL.txt" target="_blank" rel="noreferrer">Fraunces</a>,{" "}
+          <a href="/fonts/lora-OFL.txt" target="_blank" rel="noreferrer">Lora</a> and{" "}
           <a href="/fonts/caveat-OFL.txt" target="_blank" rel="noreferrer">Caveat</a>.</p>
       </details>
       {list?.map((l) => (

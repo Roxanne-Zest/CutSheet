@@ -39,7 +39,7 @@ export type TemplateTag =
 
 /** Reserved space on the journal page. Guides never take photos or generate prints. */
 export type DecorationGuide = {
-  kind: "washi" | "sticker";
+  kind: "washi" | "sticker" | "notes";
   x_mm: number;
   y_mm: number;
   w_mm: number;

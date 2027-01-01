@@ -30,10 +30,6 @@ export type { AppMode };
 
 const STORAGE_KEY = "cutsheet.mode";
 
-/** The last word of the name takes the accent colour. */
-const firstWords = APP_NAME.split(" ").slice(0, -1).join(" ");
-const lastWord = APP_NAME.split(" ").at(-1);
-
 const initialMode = (): AppMode => {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
@@ -94,7 +90,7 @@ export default function App() {
 function Studio() {
   const [entry] = useState(() => new URLSearchParams(location.search).get("open"));
   const [preview, setPreview] = useState(licencePreview);
-  const requested = isMode(entry) ? entry : entry === "sample" ? "journal" : null;
+  const requested = isMode(entry) ? entry : entry === "sample" || entry === "weekend" ? "journal" : null;
   const [actionsRoot, setActionsRoot] = useState<HTMLDivElement | null>(null);
   // Choose the first tour panel before mounting any workspace. Opening the
   // saved journal first would start a second download and decode its photos.
@@ -119,7 +115,38 @@ function Studio() {
    */
   const returnTo = useRef<AppMode | null>(touring ? savedMode : null);
 
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const toolButton = useRef<HTMLButtonElement>(null);
+  const toolMenu = useRef<HTMLDivElement>(null);
+  const compact = mode === "journal" && !touring;
+
+  // The journal keeps the header for the three steps. The rest of the tools
+  // are still a single disclosure away, even if the journal fails to load.
+  useEffect(() => {
+    if (!toolsOpen || showLicences) return;
+    const dismiss = (event: Event) => {
+      if (event.target instanceof Node && !toolMenu.current?.contains(event.target)
+        && !toolButton.current?.contains(event.target)) setToolsOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setToolsOpen(false);
+        toolButton.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("focusin", dismiss);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("focusin", dismiss);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [toolsOpen, showLicences]);
+
   const startTour = () => {
+    setToolsOpen(false);
     returnTo.current = mode;
     setMode("card");
     setTouring(true);
@@ -149,7 +176,7 @@ function Studio() {
     cutpath: <CutPathPanel />,
     journal: (
       <JournalApp
-        startWithSample={entry === "sample"}
+        startWithSample={entry === "weekend" || entry === "sample" ? entry : undefined}
         active={mode === "journal" && !touring && !showLicences}
         actionsRoot={actionsRoot}
         onPrinterCheck={() => setMode("card")}
@@ -159,50 +186,55 @@ function Studio() {
 
   return (
     <div className="app">
-      <header className="topbar" inert={touring}>
+      <header className={compact ? "topbar journal-header" : "topbar"} inert={touring}>
         <h1 data-tour="title" aria-label={APP_NAME}>
           <a href="/welcome" target="_blank" rel="noopener" aria-label={APP_NAME + " welcome page (new tab)"}>
-            <img src="/favicon.svg" alt="" />
-            <span>{firstWords} <em>{lastWord}</em></span>
+            <img src="/wordmark.svg" alt={APP_NAME} width="800" height="176" />
           </a>
         </h1>
-        <nav className="seg modes" data-tour="modes" aria-label="Tools">
-          {MODES.map((m) => (
-            <button
-              key={m.id}
-              className={mode === m.id ? "active" : ""}
-              onClick={() => setMode(m.id)}
-              title={m.tagline}
-              aria-current={mode === m.id}
-            >
-              <Icon name={toolIcons[m.id]} />
-              {m.label}
-            </button>
-          ))}
-        </nav>
-        <span className="spacer" />
+        {compact && <button type="button" ref={toolButton} className="ghost tool-toggle"
+          aria-label="Tools" title="Tools, tour and licences" aria-expanded={toolsOpen}
+          aria-controls="tools-panel" onClick={() => setToolsOpen(!toolsOpen)}>
+          <Icon name="menu" size={21} />
+        </button>}
+        <div id="tools-panel" ref={toolMenu} hidden={compact && !toolsOpen}>
+          <nav className="seg modes" data-tour="modes" aria-label="Tools">
+            {MODES.map((m) => (
+              <button
+                key={m.id}
+                className={mode === m.id ? "active" : ""}
+                onClick={() => { setMode(m.id); setToolsOpen(false); }}
+                title={m.tagline}
+                aria-current={mode === m.id}
+              >
+                <Icon name={toolIcons[m.id]} />
+                {m.label}
+              </button>
+            ))}
+          </nav>
+          <button
+            className="ghost tour-open"
+            data-tour="replay"
+            aria-label="Tour"
+            onClick={startTour}
+            title="Walk through the four tools, in the order that keeps the millimetres honest"
+          >
+            <Icon name="help" size={20} />
+            <span>Tour</span>
+          </button>
+          <button
+            ref={licencesButton}
+            className="ghost"
+            aria-label="Licences"
+            title="Licences"
+            onClick={() => setShowLicences(true)}
+          >
+            <Icon name="paper" />
+            <span>Licences</span>
+          </button>
+        </div>
         {preview && <button className="ghost preview-key" onClick={openLicence}
           aria-label="Preview export licence" title="Preview export licence">£19</button>}
-        <button
-          className="ghost tour-open"
-          data-tour="replay"
-          aria-label="Tour"
-          onClick={startTour}
-          title="Walk through the four tools, in the order that keeps the millimetres honest"
-        >
-          <Icon name="help" size={20} />
-          <span>Tour</span>
-        </button>
-        <button
-          ref={licencesButton}
-          className="ghost"
-          aria-label="Licences"
-          title="Licences"
-          onClick={() => setShowLicences(true)}
-        >
-          <Icon name="paper" />
-          <span>Licences</span>
-        </button>
         {mode === "journal" && <div id="studio-actions" ref={setActionsRoot} />}
       </header>
 

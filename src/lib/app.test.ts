@@ -15,7 +15,7 @@ const STORAGE = {
   "src/lib/tour.ts": 'const SEEN_KEY = "cutsheet.tour.seen";',
 };
 
-const OLD_NAME = /Cut ?Sheet|cut-sheet/;
+const OLD_NAME = /Cut ?Sheet|cut-sheet|Little ?Rule|little-rule/;
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 

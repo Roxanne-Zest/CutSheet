@@ -2,7 +2,7 @@
 .rail.right.studio-print-rail {
   border-left: none;
   min-height: 0;
-  padding: clamp(16px, 1.7vw, 26px);
+  padding: clamp(12px, 1.4vw, 22px);
   overflow-y: auto;
   background: var(--panel);
   border-right: 1px solid var(--line);
@@ -17,14 +17,15 @@
 }
 .studio-print-rail h3 { font-size: 14px; margin: 18px 0 10px; }
 .studio-print-rail .print-usage {
-  background: #edf3fd;
+  background: var(--panel-2);
+  color: var(--ink);
   border: none;
   border-radius: 12px;
-  padding: 14px;
+  padding: clamp(10px, 1.1vw, 14px);
   font-size: 13px;
   line-height: 1.5;
 }
-.print-usage strong { font-size: 16px; display: block; }
+.print-usage strong { font-size: clamp(14px, 1.3vw, 16px); display: block; }
 .studio-print-rail small { display: block; color: var(--muted); font-size: 12px; }
 .studio-print-rail progress {
   display: block;
@@ -35,7 +36,7 @@
 }
 .studio-print-rail .field { margin: 15px 0; }
 .studio-print-rail .field > span { margin-bottom: 6px; font-size: 13px; }
-.studio-print-rail .field button { font-size: 14px; min-height: 35px; }
+.studio-print-rail .field button { font-size: 14px; min-height: 40px; }
 .studio-print-rail .hint { font-size: 13px; margin-block: 6px 12px; line-height: 1.45; }
 .print-pair { display: flex; gap: 7px; }
 .print-pair button, .print-link, .print-open-cut, .sheet-pager button, .sheet-zoom button {
@@ -43,20 +44,21 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 39px;
+  min-height: 42px;
 }
-.print-pair button { flex: 1; padding-inline: 5px; font-size: 13px; }
-.print-pair [aria-pressed="true"] {
-  background: #edf3ff;
-  color: var(--accent);
-  border-color: currentColor;
-  box-shadow: 0 0 0 1px currentColor;
+.print-pair button { flex: 1; padding-inline: 3px; gap: 4px; font-size: 13px; }
+.print-pair button svg { width: 16px; }
+.print-pair [aria-pressed="true"], .print-pair [aria-pressed="true"]:hover {
+  background: var(--panel);
+  color: var(--ink);
+  border-color: var(--rust);
+  box-shadow: inset 0 -2px var(--rust);
 }
 .print-open-cut { margin-top: 18px; width: 100%; }
 .studio-print-rail .print-link {
   background: transparent;
   border-color: transparent;
-  color: var(--accent);
+  color: var(--rust);
   text-align: left;
   padding: 5px 0;
   min-height: 32px;
@@ -69,14 +71,14 @@
   justify-content: space-between;
   align-items: center;
   gap: 10px;
-  min-height: 37px;
+  min-height: 42px;
   cursor: pointer;
   font-weight: bold;
 }
 .print-switch input {
   appearance: none;
   flex: none;
-  background: #738598;
+  background: #807f71;
   width: 36px;
   height: 22px;
   border-radius: 20px;
@@ -99,7 +101,7 @@
   .print-switch input { appearance: auto; }
   .print-switch input::before { display: none; }
 }
-.print-position { color: var(--accent); font-size: 13px; font-weight: bold; }
+.print-position { color: var(--rust); font-size: 13px; font-weight: bold; }
 .strip-print { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; font-size: 13px; }
 .strip-print canvas { width: 46px; height: 46px; border-radius: 6px; object-fit: contain; }
 .print-desk {
@@ -114,7 +116,7 @@
   width: min(calc((100cqh - 44px) * var(--sheet-ratio)), 100cqw - 44px);
   position: relative;
   background: white;
-  box-shadow: 0 9px 24px #22365829, 0 1px 3px #192e4d22;
+  box-shadow: 0 9px 24px #44392129, 0 1px 3px #342d1e38;
 }
 .studio-sheet button.sheet-photo {
   position: absolute;
@@ -125,15 +127,16 @@
   padding: 0;
   min-height: 0;
   min-width: 0;
-  background: #e7ecf3;
+  background: var(--panel-2);
 }
 .studio-sheet .sheet-photo:is(:hover, :focus-visible) {
-  outline: 3px solid var(--accent);
+  outline: 3px solid var(--rust);
   outline-offset: 0;
   z-index: 1;
 }
 .sheet-photo canvas, .studio-sheet > svg { display: block; width: 100%; height: 100%; }
 .studio-sheet > svg { position: absolute; inset: 0; pointer-events: none; }
+/* Cut instructions refer to these on-screen guides as pink. */
 .cut-highlight {
   fill: none;
   stroke: #e70058;
@@ -147,16 +150,16 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: white;
+  background: var(--panel);
   border-radius: 14px;
   border: 1px solid var(--line);
   padding: 5px 9px;
   margin: 13px 0 clamp(14px, 3vh, 34px);
-  box-shadow: 0 3px 9px #1b355511;
+  box-shadow: 0 3px 9px #44392114;
 }
 .sheet-pager strong { margin: 0 7px; }
 .sheet-pager span { border-left: 1px solid var(--line); padding-inline: 12px; }
-.sheet-pager button { padding: 6px 9px; border-color: transparent; }
+.sheet-pager button { padding: 6px 9px; border-color: transparent; background: transparent; }
 .sheet-zoom {
   width: min(850px, 96vw);
   max-width: none;
@@ -167,7 +170,7 @@
   padding: 0 18px 18px;
   border-radius: 14px;
 }
-.sheet-zoom::backdrop { background: #142a4970; }
+.sheet-zoom::backdrop { background: #23281970; }
 .sheet-zoom > div:first-child {
   display: flex;
   align-items: center;
@@ -199,7 +202,7 @@
   background: var(--panel);
   border-radius: 16px;
   border: 1px solid var(--line);
-  box-shadow: 0 4px 18px #1b355514;
+  box-shadow: 0 4px 18px #44392114;
   overflow-y: auto;
 }
 .paper-fit h2 { font: 700 22px/1.25 Fraunces, Georgia, serif; margin: 0; }

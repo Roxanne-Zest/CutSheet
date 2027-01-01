@@ -11,7 +11,7 @@
 import { checkFit } from "./fit.mjs";
 import { checkTraceRecovery } from "./traceRecovery.mjs";
 import { checkCutSheets } from "./cutpathSheets.mjs";
-import { dismissTour, launch } from "./browser.mjs";
+import { dismissTour, launch, openTools } from "./browser.mjs";
 import { PDFDocument } from "pdf-lib";
 import { mkdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -148,6 +148,7 @@ const run = async () => {
   // the clicks. Say it is not a first visit, then reload into the app proper.
   await dismissTour(page);
   await page.reload({ waitUntil: "networkidle" });
+  await openTools(page);
   await page.waitForSelector(".seg.modes button");
   await page.click('.seg.modes button:has-text("Cut path")');
   await page.waitForSelector(".dropzone.big");

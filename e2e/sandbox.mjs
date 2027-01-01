@@ -1,3 +1,4 @@
+import { openTools } from "./browser.mjs";
 import assert from "node:assert/strict";
 import { build, preview } from "vite";
 
@@ -60,13 +61,15 @@ export async function checkSandbox(browser, backup) {
     await click("Close");
     await click("Project options");
     await page.getByLabel("Journal backup file").setInputFiles({
-      name: "copy.littlerule", mimeType: "application/octet-stream", buffer: backup,
+      name: "copy.snipplace", mimeType: "application/octet-stream", buffer: backup,
     });
     await click("Restore as a copy");
     await page.locator(".jb-leaf .slot canvas").first().waitFor();
     await click("Print sheets");
     await click("Print PDF");
     const [pdf] = await Promise.all([page.waitForEvent("download"), click("Download PDF")]);
+    await openTools(page);
+    await page.getByRole("button", { name: "Sheet sizer", exact: true }).waitFor();
     assert.equal(await pdf.failure(), null);
     revoked = true;
     await click("Print PDF");

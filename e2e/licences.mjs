@@ -4,7 +4,7 @@
  *
  * Run with a server up:  node e2e/licences.mjs [url]
  */
-import { dismissTour, launch } from "./browser.mjs";
+import { dismissTour, launch, openTools } from "./browser.mjs";
 
 const URL_ = process.argv[2] ?? "http://localhost:5177/";
 
@@ -39,6 +39,7 @@ const run = async () => {
     ["Close", () => dialog.getByRole("button", { name: "Close" }).press("Enter")],
     ["Escape", () => page.keyboard.press("Escape")],
   ]) {
+    await openTools(page);
     await opener.focus();
     await page.keyboard.press("Enter");
     await dialog.locator("details").first().waitFor();

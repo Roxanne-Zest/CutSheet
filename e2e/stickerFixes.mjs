@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { dismissTour } from "./browser.mjs";
+import { dismissTour, openTools } from "./browser.mjs";
 
 /** Uses the real worker and artwork. Hold one reply to reproduce a late trace. */
 export async function checkStickerFixes(browser, url) {
@@ -25,6 +25,7 @@ export async function checkStickerFixes(browser, url) {
     await dismissTour(page);
     await page.reload({ waitUntil: "networkidle" });
 
+    await openTools(page);
     await button("Sheet sizer").click();
     await button("Try sample sheet").click();
     const canvas = page.locator(".measure-canvas");

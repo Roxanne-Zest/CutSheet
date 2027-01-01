@@ -28,7 +28,6 @@ type PrintStudioProps = {
   onMove: (index: number) => void;
   needsExport: boolean;
   onView: (view: "arrange" | "print" | "cut") => void;
-  navigation: ReactNode;
   output: ReactNode;
 };
 
@@ -226,7 +225,7 @@ function CutControls({ step, index, total, move, project, result, sources, onVie
 }
 
 export function PrintStudio(props: PrintStudioProps) {
-  const { view, project, items, result, navigation, output, onView } = props;
+  const { view, project, items, result, output, onView } = props;
   const { bleed_mm, gap_mm } = project.settings;
   const steps = useMemo(() => cutGuide(result, items, bleed_mm), [result, items, bleed_mm]);
   const { index, onMove } = props;
@@ -260,7 +259,6 @@ export function PrintStudio(props: PrintStudioProps) {
         {output}
       </aside>
       <main className="studio-stage studio-print-stage">
-        {navigation}
         {result.unplaceable.length ? (
           <PaperFit {...props} />
         ) : !sheet ? (

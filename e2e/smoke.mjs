@@ -4,7 +4,7 @@
  *
  * Run with the dev server up:  node e2e/smoke.mjs [url]
  */
-import { dismissTour, launch } from "./browser.mjs";
+import { dismissTour, launch, openTools } from "./browser.mjs";
 import { checkStorageFixes } from "./storageFixes.mjs";
 import { checkWorkspace } from "./workspaceChecks.mjs";
 import { checkPrintFixes } from "./printFixes.mjs";
@@ -15,6 +15,7 @@ import { checkPaper } from "./paper.mjs";
 import { checkArrangementEdits } from "./photoPlacement.mjs";
 import { checkBleed } from "./printBleed.mjs";
 import { checkLaunch } from "./launch.mjs";
+import { checkWeekend } from "./weekend.mjs";
 import { PDFDocument } from "pdf-lib";
 import { inflateSync } from "node:zlib";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -74,6 +75,7 @@ const run = async () => {
   // version's expectation, so use the one already on disk.
   const browser = await launch();
   await checkLaunch(browser, URL_);
+  await checkWeekend(browser, URL_);
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
 
   const errors = [];
@@ -90,6 +92,7 @@ const run = async () => {
   // Choose the tool rather than trusting the default: the app remembers the
   // last one used, and other suites — the tour's especially — leave it on
   // something else.
+  await openTools(page);
   await page.waitForSelector(".seg.modes button");
   await page.click('.seg.modes button:has-text("Journal")');
   await page.getByRole("button", { name: "Layouts", exact: true }).click();

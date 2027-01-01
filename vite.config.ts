@@ -51,7 +51,7 @@ export default defineConfig({
     },
     {
       name: 'app-name',
-      transformIndexHtml: (html) => html.replaceAll('%APP_NAME%', APP_NAME),
+      transformIndexHtml: (html) => html.replaceAll('%APP_NAME%', APP_NAME.replaceAll('&', '&amp;')),
     },
   ],
 })
