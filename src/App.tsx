@@ -10,6 +10,8 @@ import { APP_NAME } from "./lib/app";
 import { MODES, isMode, modeInfo } from "./lib/modes";
 import type { AppMode } from "./lib/modes";
 import { hasSeenTour, markTourSeen } from "./lib/tour";
+import { licencePreview, openLicence } from "./lib/licence";
+import { UnlockExports } from "./components/UnlockExports";
 
 /**
  * Four tools, one promise: what you specify in millimetres is what comes out
@@ -42,6 +44,7 @@ const initialMode = (): AppMode => {
   return "journal";
 };
 
+const Welcome = onDemand("the welcome page", "LaunchPage", modules.welcome);
 const ReferenceCardPanel = onDemand(modeInfo("card").label, "ReferenceCardPanel", modules.card);
 const SheetSizerPanel = onDemand(modeInfo("sizer").label, "SheetSizerPanel", modules.sizer);
 const CutPathPanel = onDemand(modeInfo("cutpath").label, "CutPathPanel", modules.cutpath);
@@ -80,12 +83,33 @@ function Workspace({ active, children }: { active: boolean; children: ReactNode 
 }
 
 export default function App() {
+  if (/^\/welcome\/?$/.test(location.pathname)) {
+    return <Welcome onOpen={(target) => {
+      location.assign(target === "licence" ? "/?licence=preview" : "/?open=" + target);
+    }} />;
+  }
+  return <Studio />;
+}
+
+function Studio() {
+  const [entry] = useState(() => new URLSearchParams(location.search).get("open"));
+  const [preview, setPreview] = useState(licencePreview);
+  const requested = isMode(entry) ? entry : entry === "sample" ? "journal" : null;
   const [actionsRoot, setActionsRoot] = useState<HTMLDivElement | null>(null);
   // Choose the first tour panel before mounting any workspace. Opening the
   // saved journal first would start a second download and decode its photos.
-  const [touring, setTouring] = useState(() => !hasSeenTour());
+  const [touring, setTouring] = useState(() => !requested && !preview && !hasSeenTour());
   const [savedMode] = useState(initialMode);
-  const [mode, setMode] = useState<AppMode>(touring ? "card" : savedMode);
+  const [mode, setMode] = useState<AppMode>(touring ? "card" : requested ?? savedMode);
+  useEffect(() => {
+    if (!requested) return;
+    // A sample link opens the temporary journal once. Refreshing after the
+    // visitor starts a real journal must return to their saved work.
+    const url = new URL(location.href);
+    url.searchParams.delete("open");
+    history.replaceState(history.state, "", url);
+    markTourSeen();
+  }, [requested]);
   const [showLicences, setShowLicences] = useState(false);
   const licencesButton = useRef<HTMLButtonElement | null>(null);
   /**
@@ -125,6 +149,7 @@ export default function App() {
     cutpath: <CutPathPanel />,
     journal: (
       <JournalApp
+        startWithSample={entry === "sample"}
         active={mode === "journal" && !touring && !showLicences}
         actionsRoot={actionsRoot}
         onPrinterCheck={() => setMode("card")}
@@ -136,8 +161,10 @@ export default function App() {
     <div className="app">
       <header className="topbar" inert={touring}>
         <h1 data-tour="title" aria-label={APP_NAME}>
-          <img src="/favicon.svg" alt="" />
-          <span>{firstWords} <em>{lastWord}</em></span>
+          <a href="/welcome" target="_blank" rel="noopener" aria-label={APP_NAME + " welcome page (new tab)"}>
+            <img src="/favicon.svg" alt="" />
+            <span>{firstWords} <em>{lastWord}</em></span>
+          </a>
         </h1>
         <nav className="seg modes" data-tour="modes" aria-label="Tools">
           {MODES.map((m) => (
@@ -154,6 +181,8 @@ export default function App() {
           ))}
         </nav>
         <span className="spacer" />
+        {preview && <button className="ghost preview-key" onClick={openLicence}
+          aria-label="Preview export licence" title="Preview export licence">£19</button>}
         <button
           className="ghost tour-open"
           data-tour="replay"
@@ -184,6 +213,8 @@ export default function App() {
           </div>
         </Workspace>
       ))}
+
+      {preview && <UnlockExports onExit={() => setPreview(false)} />}
 
       {showLicences && (
         <Licences

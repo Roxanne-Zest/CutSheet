@@ -14,6 +14,7 @@ import { checkFrames } from "./frames.mjs";
 import { checkPaper } from "./paper.mjs";
 import { checkArrangementEdits } from "./photoPlacement.mjs";
 import { checkBleed } from "./printBleed.mjs";
+import { checkLaunch } from "./launch.mjs";
 import { PDFDocument } from "pdf-lib";
 import { inflateSync } from "node:zlib";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -72,6 +73,7 @@ const run = async () => {
   // The environment ships a Chromium build that may not match this Playwright
   // version's expectation, so use the one already on disk.
   const browser = await launch();
+  await checkLaunch(browser, URL_);
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
 
   const errors = [];

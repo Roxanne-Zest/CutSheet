@@ -262,6 +262,14 @@
 }
 
 .studio-dialog .saved-journal { width: 100%; margin: 3px 0; overflow-wrap: anywhere; }
+.project-options { min-inline-size: 0; padding: 0; border: 0; margin: 0; }
+.journal-transfer { background: var(--panel-2); margin-top: 16px; padding: 14px; border-radius: 12px; overflow-wrap: anywhere; }
+.journal-transfer h3 { margin: 0; font-size: 16px; }
+.journal-transfer .row { margin-top: 12px; }
+.journal-transfer button { min-height: 42px; flex-grow: 1; }
+.journal-transfer svg { vertical-align: middle; }
+.journal-transfer .warn { color: var(--red); }
+.studio-dialog:has(.project-options:disabled) .dialog-close { visibility: hidden; }
 
 .print-check { display: grid; gap: 14px; line-height: 1.45; overflow-wrap: anywhere; }
 .print-check .report { border: 0; padding: 16px; background: #edf3fd; }

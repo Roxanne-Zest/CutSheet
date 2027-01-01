@@ -46,6 +46,8 @@ import { Icon } from "./components/Icon";
 import { editHistory, emptyHistory, reorder, swapSlots } from "./lib/journalEdits";
 import type { Change } from "./lib/journalEdits";
 import { StudioDialog } from "./components/StudioDialog";
+import { JournalTransfer } from "./components/JournalTransfer";
+import { authoriseExport, licencePreview } from "./lib/licence";
 import { Inspector } from "./components/Inspector";
 import { PrintStudio } from "./components/PrintStudio";
 import "./studio.css";
@@ -89,6 +91,7 @@ type PendingChange =
   | { kind: "format"; formatId: string; name: string; drops: number };
 
 type JournalProps = {
+  startWithSample?: boolean;
   actionsRoot: HTMLElement | null;
   active: boolean;
   onPrinterCheck: () => void;
@@ -96,7 +99,7 @@ type JournalProps = {
 type View = "arrange" | "print" | "cut";
 
 export function JournalApp(props: JournalProps) {
-  const [session, setSession] = useState<"saved" | "sample" | File[]>("saved");
+  const [session, setSession] = useState<"saved" | "sample" | File[]>(props.startWithSample ? "sample" : "saved");
   const sample = session === "sample";
   return (
     <Editor key={sample ? "sample" : "saved"} {...props} sample={sample}
@@ -128,6 +131,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
   const [otherProjects, setOtherProjects] = useState<Project[]>([]);
   const [removing, setRemoving] = useState<Asset | null>(null);
   const [reading, setReading] = useState(false);
+  const [transferring, setTransferring] = useState(false);
   const rail = useRef<HTMLElement>(null);
   const [drawer, setDrawer] = useState(false);
   const showPanel = (next: "photos" | "layouts") => {
@@ -726,6 +730,16 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
     if (!project || !packed || !canPrint || exportJob.current) return;
     const job = new AbortController();
     exportJob.current = job;
+    if (!sample && licencePreview()) {
+      setBusy({ done: 0, total: 1, label: "Checking your test licence" });
+      const authorised = await authoriseExport(job.signal);
+      if (job.signal.aborted) return;
+      if (!authorised) {
+        exportJob.current = null;
+        setBusy(null);
+        return;
+      }
+    }
     setError(null);
     setBusy({ done: 0, total: 1, label: "Preparing PDF" });
     try {
@@ -1274,12 +1288,15 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
           </div>
         </StudioDialog>}
       {active && dialog === "project" &&
-        <StudioDialog title="Your project" onClose={closeDialog}>
+        <StudioDialog title="Your project" onClose={() => { if (!transferring) closeDialog(); }}>
+          <fieldset className="project-options" disabled={transferring}>
           <label>Project name
             <input type="text" value={project.name} maxLength={60}
               onChange={(e) => setProject({ ...project, name: e.target.value }, "name")} />
           </label>
           <button className="primary" onClick={closeDialog}>Done</button>
+          {!sample && <JournalTransfer project={project} assets={assets} onBusy={setTransferring}
+            beforeRestore={saves.flush} onRestore={switchProject} />}
           <hr />
           {!sample && <>
             {otherProjects.length > 0 && <>
@@ -1296,6 +1313,7 @@ function Editor({ actionsRoot, active, onPrinterCheck, sample, onSample, initial
             {sample ? "Back to my journal" : "Try the Amalfi Coast sample"}
           </button>
           <p className="hint">Sample edits are temporary. Your own photos go into a separate saved journal.</p>
+          </fieldset>
         </StudioDialog>}
       {saves.conflict ? (
         <div className="studio-status" role="alert">
